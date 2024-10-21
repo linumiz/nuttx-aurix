@@ -403,7 +403,10 @@ int addrenv_restore(FAR struct addrenv_s *addrenv)
 
 void addrenv_take(FAR struct addrenv_s *addrenv)
 {
-  atomic_fetch_add(&addrenv->refs, 1);
+  if (addrenv)
+    {
+      atomic_fetch_add(&addrenv->refs, 1);
+    }
 }
 
 /****************************************************************************
@@ -423,7 +426,14 @@ void addrenv_take(FAR struct addrenv_s *addrenv)
 
 int addrenv_give(FAR struct addrenv_s *addrenv)
 {
-  return atomic_fetch_sub(&addrenv->refs, 1) - 1;
+  int refs = 0;
+
+  if (addrenv)
+    {
+      refs = atomic_fetch_sub(&addrenv->refs, 1) - 1;
+    }
+
+  return refs;
 }
 
 /****************************************************************************
