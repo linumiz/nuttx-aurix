@@ -46,6 +46,7 @@
 #include "pthread/pthread.h"
 #include "mqueue/mqueue.h"
 #include "group/group.h"
+#include "task/task.h"
 #include "tls/tls.h"
 
 /****************************************************************************
@@ -250,6 +251,13 @@ void group_drop(FAR struct task_group_s *group)
   if (group->tg_flags & GROUP_FLAG_DELETED)
     {
       /* Release the group container itself */
+
+#ifdef CONFIG_MM_TASK_HEAP
+      if (group->tg_heap != NULL)
+        {
+          group_heap_uninitialize(group->tg_heap);
+        }
+#endif
 
       kmm_free(group);
     }

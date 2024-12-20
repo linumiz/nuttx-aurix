@@ -59,8 +59,12 @@ if(CONFIG_SIG_SIGSTOP_ACTION)
   list(APPEND SRCS group_suspendchildren.c group_continue.c)
 endif()
 
-if(CONFIG_MM_KERNEL_HEAP)
+if(CONFIG_MM_KERNEL_HEAP OR CONFIG_MM_TASK_HEAP)
   list(APPEND SRCS group_malloc.c group_realloc.c group_zalloc.c group_free.c)
+endif()
+
+if(CONFIG_MM_TASK_HEAP)
+  list(APPEND SRCS group_heap.c)
 endif()
 
 target_sources(sched PRIVATE ${SRCS})

@@ -34,6 +34,7 @@
 #include <nuttx/irq.h>
 #include <nuttx/fs/fs.h>
 #include <nuttx/kmalloc.h>
+#include <nuttx/mm/mm.h>
 #include <nuttx/semaphore.h>
 #include <nuttx/sched.h>
 
@@ -148,6 +149,20 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype)
       return -ENOMEM;
     }
 
+#ifdef CONFIG_MM_TASK_HEAP
+  if (ttype != TCB_FLAG_TTYPE_KERNEL)
+    {
+      ret = group_heap_initialize(&group->tg_heap,
+                                  CONFIG_MM_TASK_HEAP_DEFAULT_ALIGN,
+                                  CONFIG_MM_TASK_HEAP_DEFAULT_SIZE);
+      if (ret < 0)
+        {
+          kmm_free(group);
+          return ret;
+        }
+    }
+#endif
+
 #if defined(CONFIG_MM_KERNEL_HEAP)
   /* If this group is being created for a privileged thread, then all
    * elements of the group must be created for privileged access.
@@ -208,6 +223,13 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype)
   return OK;
 
 errout_with_group:
+#ifdef CONFIG_MM_TASK_HEAP
+  if (group->tg_heap != NULL)
+    {
+      group_heap_uninitialize(group->tg_heap);
+    }
+#endif
+
   kmm_free(group);
   return ret;
 }

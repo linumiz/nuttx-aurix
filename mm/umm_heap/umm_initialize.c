@@ -86,6 +86,19 @@
 
 void umm_initialize(FAR void *heap_start, size_t heap_size)
 {
+#if defined(CONFIG_BUILD_PROTECTED) && defined(__KERNEL__)
+/* In the protected mode, there are two heaps:  A kernel heap and a single
+ * user heap.  Kernel code must obtain the address of the user heap data
+ * structure from the userspace interface.
+ */
+
+  FAR struct mm_heap_s **heap = &(*USERSPACE->us_data->us_heap);
+#else
+  /* Otherwise, the user heap data structures are in common .bss */
+
+  FAR struct mm_heap_s **heap = &g_mmheap;
+#endif
+
   struct mm_heap_config_s config;
 
   memset(&config, 0, sizeof(config));
@@ -93,10 +106,10 @@ void umm_initialize(FAR void *heap_start, size_t heap_size)
   config.size  = heap_size;
 #ifdef CONFIG_BUILD_KERNEL
   config.nokasan = true;
-  USR_HEAP = mm_initialize_pool(&config, NULL);
+  *heap = mm_initialize_pool(&config, NULL);
 #else
   config.name = "Umem";
-  USR_HEAP = mm_initialize_pool(&config, NULL);
+  *heap = mm_initialize_pool(&config, NULL);
 #endif
 }
 
