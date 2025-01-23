@@ -186,6 +186,10 @@ void aurix_safety_endinit_enable(bool enable);
 void aurix_earlyserialinit(void);
 void aurix_serialinit(void);
 
+#ifdef CONFIG_BUILD_PROTECTED
+void tricore_userspace(void);
+#endif
+
 void board_aurix_setup_serial_pin(int idx);
 
 #ifdef CONFIG_TRICORE_LIN_SOCKET

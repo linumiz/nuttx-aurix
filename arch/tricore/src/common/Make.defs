@@ -65,6 +65,16 @@ ifeq ($(CONFIG_SMP),y)
   CMN_CSRCS += tricore_cpustart.c
 endif
 
+ifeq ($(CONFIG_BUILD_PROTECTED)$(CONFIG_BUILD_KERNEL),y)
+  CMN_CSRCS += tricore_task_start.c
+  CMN_CSRCS += tricore_pthread_start.c
+  CMN_CSRCS += tricore_signal_dispatch.c
+
+  ifeq ($(CONFIG_BUILD_PROTECTED),y)
+    CMN_UASRCS += tricore_signal_handler.c
+  endif
+endif
+
 ifneq ($(filter y, $(CONFIG_TC3X_GPT1_PWM) $(CONFIG_TC3X_GPT2_PWM) $(CONFIG_TC4X_GPT1_PWM) $(CONFIG_TC4X_GPT2_PWM)),)
   CMN_CSRCS += tricore_gpt12_pwm.c
 endif

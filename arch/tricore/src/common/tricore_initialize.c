@@ -313,6 +313,10 @@ void tricore_start(int current_cpu)
   board_autoled_on(LED_STARTED);
 #endif
 
+#ifdef CONFIG_BUILD_PROTECTED
+  tricore_userspace();
+#endif
+
   nx_start();
 #endif
 }
