@@ -317,6 +317,10 @@ void tricore_start(int current_cpu)
   tricore_userspace();
 #endif
 
+#ifdef CONFIG_ARCH_USE_MPU
+  tricore_mpuinit();
+#endif
+
   nx_start();
 #endif
 }

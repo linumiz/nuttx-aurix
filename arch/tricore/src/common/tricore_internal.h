@@ -190,6 +190,10 @@ void aurix_serialinit(void);
 void tricore_userspace(void);
 #endif
 
+#ifdef CONFIG_ARCH_USE_MPU
+void tricore_mpuinit(void);
+#endif
+
 void board_aurix_setup_serial_pin(int idx);
 
 #ifdef CONFIG_TRICORE_LIN_SOCKET
