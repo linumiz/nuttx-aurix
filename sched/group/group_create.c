@@ -156,13 +156,24 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype, size_t heapsize)
 #ifdef CONFIG_MM_TASK_HEAP
   if (ttype != TCB_FLAG_TTYPE_KERNEL)
     {
-      ret = group_heap_initialize(&group->tg_heap,
-                                  CONFIG_MM_TASK_HEAP_DEFAULT_ALIGN,
-                                  heapsize);
-      if (ret < 0)
+#  ifdef CONFIG_ARCH_ADDRENV
+      if (tcb->addrenv_curr != NULL && tcb->addrenv_curr->addrenv.heap)
         {
-          kmm_free(group);
-          return ret;
+          group->tg_heap =
+            (FAR struct mm_heap_s *)tcb->addrenv_curr->addrenv.heap;
+          group->tg_flags |= GROUP_FLAG_ADDRENV_HEAP;
+        }
+      else
+#  endif
+        {
+          ret = group_heap_initialize(&group->tg_heap,
+                                      CONFIG_MM_TASK_HEAP_DEFAULT_ALIGN,
+                                      heapsize);
+          if (ret < 0)
+            {
+              kmm_free(group);
+              return ret;
+            }
         }
     }
 #endif
@@ -228,7 +239,8 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype, size_t heapsize)
 
 errout_with_group:
 #ifdef CONFIG_MM_TASK_HEAP
-  if (group->tg_heap != NULL)
+  if (group->tg_heap != NULL &&
+      (group->tg_flags & GROUP_FLAG_ADDRENV_HEAP) == 0)
     {
       group_heap_uninitialize(group->tg_heap);
     }

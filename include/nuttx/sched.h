@@ -119,7 +119,8 @@
 #define GROUP_FLAG_DELETED         (1 << 2)                      /* Bit 2: Group has been deleted but not yet freed */
 #define GROUP_FLAG_EXITING         (1 << 3)                      /* Bit 3: Group exit is in progress */
 #define GROUP_FLAG_FD_BACKTRACE    (1 << 4)                      /* Bit 4: Enable FD backtrace for the group */
-                                                                 /* Bits 5-7: Available */
+#define GROUP_FLAG_ADDRENV_HEAP    (1 << 7)                      /* Bit 7: tg_heap belongs to the address environment */
+                                                                 /* Bits 5-6: Available */
 
 /* Values for struct child_status_s ch_flags */
 
