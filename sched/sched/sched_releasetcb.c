@@ -171,7 +171,20 @@ int nxsched_release_tcb(FAR struct tcb_s *tcb, uint8_t ttype)
 
       /* Leave the group (if we did not already leave in task_exithook.c) */
 
-      group_leave(tcb);
+      if ((tcb->flags & TCB_FLAG_EXIT_PROCESSING) == 0)
+        {
+          group_leave(tcb);
+        }
+
+      /* The stack and the address environment are gone, so the group and
+       * its heap can be freed now.
+       */
+
+      if (tcb->group != NULL)
+        {
+          group_drop(tcb->group);
+          tcb->group = NULL;
+        }
 
 #ifndef CONFIG_DISABLE_PTHREAD
       /* Destroy the pthread join mutex */

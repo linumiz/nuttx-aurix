@@ -223,6 +223,8 @@ errout_with_group:
   nxtask_joindestroy(tcb);
 
   group_leave(tcb);
+  group_drop(tcb->group);
+  tcb->group = NULL;
 
   sched_trace_end();
   return ret;
