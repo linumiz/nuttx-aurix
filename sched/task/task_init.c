@@ -102,15 +102,6 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
   DEBUGASSERT(tcb && ttype != TCB_FLAG_TTYPE_PTHREAD);
 #endif
 
-#ifdef CONFIG_ARCH_ADDRENV
-  /* Kernel threads do not own any address environment */
-
-  if (ttype == TCB_FLAG_TTYPE_KERNEL)
-    {
-      tcb->addrenv_own = NULL;
-    }
-#endif
-
   /* Create a new task group */
 
   ret = group_allocate(tcb, tcb->flags);

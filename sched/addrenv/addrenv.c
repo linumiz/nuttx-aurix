@@ -130,7 +130,7 @@ int addrenv_switch(FAR struct tcb_s *tcb)
   int cpu;
   int ret;
 
-  next = tcb->addrenv_curr;
+  next = tcb->group->tg_addrenv_curr;
 
   flags = spin_lock_irqsave_nopreempt(&g_addrenv_lock);
 
@@ -247,8 +247,15 @@ int addrenv_attach(FAR struct tcb_s *tcb, FAR struct addrenv_s *addrenv)
 {
   /* Attach the address environment */
 
-  tcb->addrenv_own = addrenv;
-  tcb->addrenv_curr = tcb->addrenv_own;
+  FAR struct task_group_s *group = tcb->group;
+
+  if (group == NULL)
+    {
+      group = (FAR struct task_group_s *)(tcb + 1);
+    }
+
+  group->tg_addrenv_own = addrenv;
+  group->tg_addrenv_curr = group->tg_addrenv_own;
 
   return OK;
 }
@@ -283,12 +290,12 @@ int addrenv_join(FAR struct tcb_s *ptcb, FAR struct tcb_s *tcb)
 
   /* Take a reference to the address environment */
 
-  addrenv_take(ptcb->addrenv_own);
+  addrenv_take(ptcb->group->tg_addrenv_own);
 
   /* Share the parent's address environment */
 
-  tcb->addrenv_own = ptcb->addrenv_own;
-  tcb->addrenv_curr = tcb->addrenv_own;
+  tcb->group->tg_addrenv_own = ptcb->group->tg_addrenv_own;
+  tcb->group->tg_addrenv_curr = tcb->group->tg_addrenv_own;
 
   return OK;
 }
@@ -319,8 +326,8 @@ int addrenv_leave(FAR struct tcb_s *tcb)
 
   /* Then drop the address environment */
 
-  addrenv_drop(tcb->addrenv_own, false);
-  tcb->addrenv_own = NULL;
+  addrenv_drop(tcb->group->tg_addrenv_own, false);
+  tcb->group->tg_addrenv_own = NULL;
 
   return ret;
 }
@@ -351,8 +358,8 @@ int addrenv_select(FAR struct addrenv_s *addrenv,
 {
   FAR struct tcb_s *tcb = this_task();
   addrenv_take(addrenv);
-  *oldenv = tcb->addrenv_curr;
-  tcb->addrenv_curr = addrenv;
+  *oldenv = tcb->group->tg_addrenv_curr;
+  tcb->group->tg_addrenv_curr = addrenv;
   return addrenv_switch(tcb);
 }
 
@@ -375,8 +382,8 @@ int addrenv_select(FAR struct addrenv_s *addrenv,
 int addrenv_restore(FAR struct addrenv_s *addrenv)
 {
   FAR struct tcb_s *tcb = this_task();
-  addrenv_give(tcb->addrenv_curr);
-  tcb->addrenv_curr = addrenv;
+  addrenv_give(tcb->group->tg_addrenv_curr);
+  tcb->group->tg_addrenv_curr = addrenv;
   return addrenv_switch(tcb);
 }
 
