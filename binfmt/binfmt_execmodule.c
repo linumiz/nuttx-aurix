@@ -252,6 +252,12 @@ int exec_module(FAR struct binary_s *binp,
   stackaddr = binp->stackaddr;
 #endif
 
+#ifdef CONFIG_ARCH_ADDRENV
+  /* The group created by nxtask_init() takes its heap from here */
+
+  tcb->addrenv_curr = binp->addrenv;
+#endif
+
   if (argv && argv[0])
     {
       ret = nxtask_init(tcb, argv[0], binp->priority, stackaddr,
