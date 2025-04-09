@@ -86,7 +86,7 @@ static int get_user_pages(FAR struct tcb_s *tcb, FAR void **pages,
 
   for (i = 0; i < npages; i++, vaddr += MM_PGSIZE)
     {
-      page = up_addrenv_find_page(&tcb->group->tg_addrenv_curr->addrenv,
+      page = up_addrenv_find_page(&tcb->addrenv_curr->addrenv,
                                   vaddr);
       if (!page)
         {
@@ -186,7 +186,7 @@ static FAR void *map_single_user_page(FAR struct tcb_s *tcb, uintptr_t vaddr)
 
   /* Find the page associated with this virtual address */
 
-  page = up_addrenv_find_page(&tcb->group->tg_addrenv_curr->addrenv, vaddr);
+  page = up_addrenv_find_page(&tcb->addrenv_curr->addrenv, vaddr);
   if (!page)
     {
       return NULL;
