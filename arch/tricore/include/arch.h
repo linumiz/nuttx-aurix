@@ -141,6 +141,28 @@
                                             | (((uintptr_t)(addr) & 0x003fffc0) >> 6)))
 
 #ifndef __ASSEMBLY__
+#ifdef CONFIG_ARCH_ADDRENV
+/* The type arch_addrenv_t must be defined by platform specific logic in
+ * nuttx/arch/<architecture>/include/arch.h.
+ */
+
+#ifdef CONFIG_ARCH_USE_MPU
+struct arch_addrenv_s
+{
+  uintptr_t text;
+  size_t    textsize;
+  uintptr_t data;
+  size_t    datasize;
+#ifdef CONFIG_BUILD_PROTECTED
+  uintptr_t heap;
+  size_t    heapsize;
+#endif
+};
+#endif
+
+typedef struct arch_addrenv_s arch_addrenv_t;
+#endif
+
 struct xcptcontext
 {
   uintptr_t *saved_regs;
