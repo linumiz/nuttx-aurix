@@ -30,7 +30,7 @@
 #include <arch/barriers.h>
 #include <arch/irq.h>
 
-#include "tricore_mpu.h"
+#include <arch/mpu.h>
 #include "tricore_internal.h"
 
 /****************************************************************************
