@@ -48,10 +48,8 @@
 static unsigned int g_addrenv_stack_region;
 #endif
 
-#ifdef CONFIG_MM_TASK_HEAP
-static unsigned int g_addrenv_heap_region;
+static unsigned int g_addrenv_data_region;
 static unsigned int g_addrenv_text_region;
-#endif
 
 /****************************************************************************
  * Public Data
@@ -260,29 +258,27 @@ int up_addrenv_vdata(arch_addrenv_t *addrenv, uintptr_t textsize,
 
 int up_addrenv_select(const arch_addrenv_t *addrenv)
 {
-#ifdef CONFIG_MM_TASK_HEAP
-  struct mpu_region_s conf;
-
-  if (g_addrenv_heap_region == 0)
+  if (addrenv->data == 0)
     {
-      g_addrenv_heap_region = mpu_allocdataregion();
+      return OK;
     }
 
-  if (tcb->group->tg_heap)
+  if (g_addrenv_data_region == 0)
     {
-      conf.base = (uintptr_t)tcb->group->tg_heap;
-      conf.size = group_heap_size((struct mm_heap_s *)tcb->group->tg_heap);
-      conf.flags[MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW;
-      conf.flags[MPU_USET] = REGION_TYPE_DATA | REGION_ATTR_RW;
-      mpu_modify_region(MPU_KSET, g_addrenv_heap_region,
-                        conf.base, conf.size, conf.flags[MPU_KSET]);
-#ifdef CONFIG_BUILD_PROTECTED
-      mpu_modify_region(MPU_USET, g_addrenv_heap_region,
-                        conf.base, conf.size, conf.flags[MPU_USET]);
-#endif
+      g_addrenv_data_region = mpu_allocdataregion();
+      g_addrenv_text_region = mpu_allocdataregion();
     }
-#endif
 
+  /* The application set sees its own data, bss, heap and stack, and reads
+   * its own text; code fetch is the flash range set up at boot.
+   */
+
+  mpu_modify_region(MPU_APPSET, g_addrenv_data_region,
+                    addrenv->data, addrenv->datasize,
+                    REGION_TYPE_DATA | REGION_ATTR_RW);
+  mpu_modify_region(MPU_APPSET, g_addrenv_text_region,
+                    addrenv->text, addrenv->textsize,
+                    REGION_TYPE_DATA | REGION_ATTR_RO);
   return OK;
 }
 
