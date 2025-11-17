@@ -68,8 +68,9 @@ struct mpu_region_s
 
 /* Set 0 runs kernel code and set 1 user code; the remaining sets are free. */
 
-#define MPU_KSET  0
-#define MPU_USET  1
+#define MPU_KSET    0
+#define MPU_USET    1
+#define MPU_APPSET  2
 
 /****************************************************************************
  * Public Function Prototypes

@@ -28,6 +28,7 @@
 #include <assert.h>
 #include <debug.h>
 
+#include <nuttx/addrenv.h>
 #include <nuttx/arch.h>
 #include <nuttx/cache.h>
 #include <nuttx/tls.h>
@@ -49,6 +50,7 @@ static unsigned int g_addrenv_stack_region;
 
 #ifdef CONFIG_MM_TASK_HEAP
 static unsigned int g_addrenv_heap_region;
+static unsigned int g_addrenv_text_region;
 #endif
 
 /****************************************************************************
@@ -165,12 +167,12 @@ int up_addrenv_destroy(arch_addrenv_t *addrenv)
   DEBUGASSERT(addrenv);
 
 #ifdef CONFIG_MM_TASK_HEAP
-  if ((void *)addrenv->text != NULL)
+  if (mm_heapmember((void *)addrenv->heap, (void *)addrenv->text))
     {
       mm_free((void *)addrenv->heap, (void *)addrenv->text);
     }
 
-  if ((void *)addrenv->data != NULL)
+  if (mm_heapmember((void *)addrenv->heap, (void *)addrenv->data))
     {
       mm_free((void *)addrenv->heap, (void *)addrenv->data);
     }
@@ -259,7 +261,6 @@ int up_addrenv_vdata(arch_addrenv_t *addrenv, uintptr_t textsize,
 int up_addrenv_select(const arch_addrenv_t *addrenv)
 {
 #ifdef CONFIG_MM_TASK_HEAP
-  struct tcb_s *tcb = this_task();
   struct mpu_region_s conf;
 
   if (g_addrenv_heap_region == 0)
