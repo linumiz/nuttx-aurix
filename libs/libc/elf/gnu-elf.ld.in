@@ -41,10 +41,12 @@
 #  define EXTERN_SYMBOLS
 #endif
 
-#if defined(CONFIG_LIBC_ARCH_ELF_64BIT)
-#  define SECTIONS_ALIGN 8
-#else
-#  define SECTIONS_ALIGN 4
+#ifndef SECTIONS_ALIGN
+#  if defined(CONFIG_LIBC_ARCH_ELF_64BIT)
+#    define SECTIONS_ALIGN 8
+#  else
+#    define SECTIONS_ALIGN 4
+#  endif
 #endif
 
 SECTIONS
