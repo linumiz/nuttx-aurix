@@ -772,6 +772,8 @@ static void generate_wrapper(int nfixed, int nparms)
       fprintf(stream, ");\n");
     }
 
+  fprintf(stream, "\n  up_addrenv_enter_kernel();\n");
+
   /* Call system call enter hook function */
 
   fprintf(stream, "\n  sched_note_syscall_enter(SYS_%s, %d",
@@ -846,6 +848,7 @@ static void generate_wrapper(int nfixed, int nparms)
     }
 
   fprintf(stream, ");\n\n");
+  fprintf(stream, "  up_addrenv_leave_kernel();\n\n");
 
   /* Tail end of the function.  If the wrapped (real) function has no return
    * value, do nothing.
