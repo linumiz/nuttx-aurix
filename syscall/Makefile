@@ -31,13 +31,10 @@ CSVFILE = "$(TOPDIR)$(DELIM)syscall$(DELIM)syscall.csv"
 
 STUB_SRCS += syscall_names.c
 
-ifeq ($(CONFIG_SCHED_INSTRUMENTATION_SYSCALL),y)
-ifeq ($(CONFIG_LIB_SYSCALL),y)
-PROXY_SRCS += syscall_names.c
-else
-WRAP_SRCS += syscall_names.c
+ifeq ($(CONFIG_LIB_SYSCALL_WRAPPER),y)
+  WRAP_SRCS += syscall_names.c
 endif
-endif
+
 STUB_SRCS += syscall_stublookup.c
 
 AOBJS = $(ASRCS:.S=$(OBJEXT))
@@ -98,7 +95,7 @@ ifeq ($(CONFIG_LIB_SYSCALL),y)
 	$(Q) (cd proxies; $(MKSYSCALL) -p $(CSVFILE);)
 	$(Q) (cd stubs; $(MKSYSCALL) -s $(CSVFILE);)
 endif
-ifeq ($(CONFIG_SCHED_INSTRUMENTATION_SYSCALL),y)
+ifeq ($(CONFIG_LIB_SYSCALL_WRAPPER),y)
 	$(Q) (cd wraps; $(MKSYSCALL) -w $(CSVFILE);)
 	$(Q) $(CPP) $(CPPFLAGS) $(SYSCALLWRAPS:.ldcmd=.h) | \
 	  sed -e '1,/WRAPOPTSTARTS/d' -e '/^#/d' > $(SYSCALLWRAPS)

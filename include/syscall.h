@@ -35,7 +35,7 @@
  * Pre-processor Definitions
  ****************************************************************************/
 
-#ifdef CONFIG_LIB_SYSCALL
+#ifdef CONFIG_LIB_SYSCALL_WRAPPER
 #  ifndef UP_WRAPSYM
 #    define UP_WRAPSYM(s) __wrap_##s
 #  endif
