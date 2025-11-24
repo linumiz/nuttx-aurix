@@ -99,6 +99,33 @@
 #define modreg32(v,m,a) putreg32((getreg32(a) & ~(m)) | ((v) & (m)), (a))
 #define modreg64(v,m,a) putreg64((getreg64(a) & ~(m)) | ((v) & (m)), (a))
 
+/* The protection set a task resumes with.  TC1.8 returns into the set held
+ * in PPRS, not the one saved in the CSA, so PPRS is part of task state.
+ */
+
+#ifdef CONFIG_ARCH_HAVE_PPRS
+#  define tricore_pprs_to_prs(pprs)    ((((pprs) & 3) << 12) | (((pprs) & 4) << 13))
+#  define tricore_prs_to_pprs(psw)     ((((psw) >> 12) & 3) | (((psw) >> 13) & 4))
+#  define tricore_store_pprs(tcb)      TRICORE_MFCR(TRICORE_CPU_PPRS, (tcb)->xcp.pprs)
+#  define tricore_restore_pprs(tcb)    TRICORE_MTCR(TRICORE_CPU_PPRS, (tcb)->xcp.pprs)
+#  define tricore_csa_store_pprs(tcb, csa) \
+     ((tcb)->xcp.pprs = tricore_prs_to_pprs((csa)[REG_PSW]))
+#  define tricore_csa_restore_pprs(tcb, csa) \
+     ((csa)[REG_PSW] = ((csa)[REG_PSW] & ~tricore_pprs_to_prs(7)) | \
+                       tricore_pprs_to_prs((tcb)->xcp.pprs))
+#  define tricore_sig_save_pprs(tcb) \
+     do { (tcb)->xcp.saved_pprs = (tcb)->xcp.pprs; (tcb)->xcp.pprs = 0; } while (0)
+#  define tricore_sig_restore_pprs(tcb) \
+     ((tcb)->xcp.pprs = (tcb)->xcp.saved_pprs)
+#else
+#  define tricore_store_pprs(tcb)
+#  define tricore_restore_pprs(tcb)
+#  define tricore_csa_store_pprs(tcb, csa)
+#  define tricore_csa_restore_pprs(tcb, csa)
+#  define tricore_sig_save_pprs(tcb)
+#  define tricore_sig_restore_pprs(tcb)
+#endif
+
 /* Context switching */
 
 #ifndef tricore_fullcontextrestore

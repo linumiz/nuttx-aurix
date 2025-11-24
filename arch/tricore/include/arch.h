@@ -45,6 +45,7 @@
 #define TRICORE_CPU_BIV         0xfe20
 #define TRICORE_CPU_BTV         0xfe24
 #define TRICORE_CPU_ISP         0xfe28
+#define TRICORE_CPU_PPRS        0xfe34
 #define TRICORE_CPU_FCX         0xfe38
 #define TRICORE_CPU_LCX         0xfe3c
 
@@ -191,6 +192,10 @@ struct xcptcontext
 {
   uintptr_t *saved_regs;
   uintptr_t *regs;
+#ifdef CONFIG_ARCH_HAVE_PPRS
+  uint32_t pprs;
+  uint32_t saved_pprs;
+#endif
 };
 #endif /* __ASSEMBLY__ */
 

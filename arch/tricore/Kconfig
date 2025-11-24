@@ -9,6 +9,7 @@ comment "Tricore Options"
 config TRICORE_TC18
 	bool
 	default n
+	select ARCH_HAVE_PPRS
 
 config ARCH_TC1V6
 	bool
@@ -108,6 +109,12 @@ config ARCH_MPU_CODE_NREGIONS
 	default 16
 	---help---
 		The code regions count
+
+config ARCH_HAVE_PPRS
+	bool
+	---help---
+		The saving process for MPU PRS differs between TC1V6 and TC1V8.TC1V6
+		saves PRS in the PSW, while TC1V8 saves PRS in the PPRS register.
 
 if ARCH_CHIP_FAMILY_TC3X
 source "arch/tricore/src/tc3x/Kconfig"

@@ -116,5 +116,6 @@ retry:
 
   board_autoled_off(LED_SIGNAL);
 
+  tricore_sig_restore_pprs(rtcb);
   tricore_fullcontextrestore(regs);
 }

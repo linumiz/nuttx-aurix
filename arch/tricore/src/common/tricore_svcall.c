@@ -69,6 +69,15 @@ void tricore_svcall(volatile void *trap)
 
   cmd = regs[REG_D8];
 
+  /* The caller's set was saved into this CSA by the call from the trap
+   * stub; the return from this function loads it back into PPRS.
+   */
+
+  if (cmd != SYS_restore_context)
+    {
+      tricore_csa_store_pprs(g_running_tasks[this_cpu()], regs);
+    }
+
   /* Handle the SVCall according to the command in R0 */
 
   switch (cmd)
@@ -134,6 +143,7 @@ void tricore_svcall(volatile void *trap)
 
       restore_critical_section(this_task(), this_cpu());
 
+      tricore_csa_restore_pprs(this_task(), regs);
       regs[REG_UPCXI] = (uintptr_t)up_current_regs();
 
       __asm__ __volatile__ ("isync" : : : "memory");

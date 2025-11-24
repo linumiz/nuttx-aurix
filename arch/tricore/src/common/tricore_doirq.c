@@ -58,6 +58,7 @@ void __attribute__((interrupt_handler)) tricore_isr_handler(int irq)
   if (running_task != NULL)
     {
       running_task->xcp.regs = regs;
+      tricore_store_pprs(running_task);
     }
 
   board_autoled_on(LED_INIRQ);
@@ -109,6 +110,7 @@ void __attribute__((interrupt_handler)) tricore_isr_handler(int irq)
       running_task = tcb;
       g_running_tasks[this_cpu()] = running_task;
 
+      tricore_restore_pprs(tcb);
       TRICORE_MTCR(TRICORE_CPU_PCXI, (uintptr_t)up_current_regs());
 
 #ifdef CONFIG_SMP
