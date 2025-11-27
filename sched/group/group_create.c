@@ -135,6 +135,9 @@ int group_allocate(FAR struct tcb_s *tcb, uint8_t ttype, size_t heapsize)
     {
       group = &g_kthread_group;
       tcb->group = group;
+#ifdef CONFIG_MM_TASK_HEAP
+      group->tg_heap = KRN_HEAP;
+#endif
       if (group->tg_info)
         {
           return OK;
