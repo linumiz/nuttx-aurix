@@ -1323,7 +1323,7 @@ uintptr_t optee_va_to_pa(FAR const void *va)
   uintptr_t page;
 
   tcb = nxsched_self();
-  addrenv = &tcb->addrenv_curr->addrenv;
+  addrenv = &tcb->group->tg_addrenv_curr->addrenv;
 
   page = up_addrenv_find_page(addrenv, (uintptr_t)va);
   if (page == 0)
