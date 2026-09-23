@@ -247,15 +247,8 @@ int addrenv_attach(FAR struct tcb_s *tcb, FAR struct addrenv_s *addrenv)
 {
   /* Attach the address environment */
 
-  FAR struct task_group_s *group = tcb->group;
-
-  if (group == NULL)
-    {
-      group = (FAR struct task_group_s *)(tcb + 1);
-    }
-
-  group->tg_addrenv_own = addrenv;
-  tcb->addrenv_curr = group->tg_addrenv_own;
+  tcb->group->tg_addrenv_own = addrenv;
+  tcb->addrenv_curr = tcb->group->tg_addrenv_own;
 
   return OK;
 }
