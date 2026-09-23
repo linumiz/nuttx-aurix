@@ -66,6 +66,11 @@ struct mpu_region_s
   int       flags[CONFIG_ARCH_MPU_NSETS];
 };
 
+/* Set 0 runs kernel code and set 1 user code; the remaining sets are free. */
+
+#define MPU_KSET  0
+#define MPU_USET  1
+
 /****************************************************************************
  * Public Function Prototypes
  ****************************************************************************/

@@ -380,19 +380,19 @@ int up_addrenv_ustackswitch(struct tcb_s *tcb)
 
   conf.base = (uintptr_t)tcb->stack_alloc_ptr;
   conf.size = tcb->adj_stack_size + tls->tl_size;
-  conf.kflags = REGION_TYPE_DATA | REGION_ATTR_RW;
-  conf.uflags = REGION_TYPE_DATA | REGION_ATTR_RW;
+  conf.flags[MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW;
+  conf.flags[MPU_USET] = REGION_TYPE_DATA | REGION_ATTR_RW;
 
   if (g_addrenv_stack_region == 0)
     {
       g_addrenv_stack_region = mpu_allocdataregion();
     }
 
-    mpu_modify_region(g_mpu_kset, g_addrenv_stack_region,
-                      conf.base, conf.size, conf.kflags);
+    mpu_modify_region(MPU_KSET, g_addrenv_stack_region,
+                      conf.base, conf.size, conf.flags[MPU_KSET]);
 #ifdef CONFIG_BUILD_PROTECTED
-    mpu_modify_region(g_mpu_uset, g_addrenv_stack_region,
-                      conf.base, conf.size, conf.uflags);
+    mpu_modify_region(MPU_USET, g_addrenv_stack_region,
+                      conf.base, conf.size, conf.flags[MPU_USET]);
 #endif
 
   return OK;
@@ -425,19 +425,19 @@ int up_addrenv_kstackswitch(struct tcb_s *tcb)
 
   conf.base = (uintptr_t)tcb->stack_alloc_ptr;
   conf.size = tcb->adj_stack_size + tls->tl_size;
-  conf.kflags = REGION_TYPE_DATA | REGION_ATTR_RW;
-  conf.uflags = REGION_TYPE_DATA | REGION_ATTR_RO;
+  conf.flags[MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW;
+  conf.flags[MPU_USET] = REGION_TYPE_DATA | REGION_ATTR_RO;
 
   if (g_addrenv_stack_region == 0)
     {
       g_addrenv_stack_region = mpu_allocdataregion();
     }
 
-    mpu_modify_region(g_mpu_kset, g_addrenv_stack_region,
-                      conf.base, conf.size, conf.kflags);
+    mpu_modify_region(MPU_KSET, g_addrenv_stack_region,
+                      conf.base, conf.size, conf.flags[MPU_KSET]);
 #ifdef CONFIG_BUILD_PROTECTED
-    mpu_modify_region(g_mpu_uset, g_addrenv_stack_region,
-                      conf.base, conf.size, conf.uflags);
+    mpu_modify_region(MPU_USET, g_addrenv_stack_region,
+                      conf.base, conf.size, conf.flags[MPU_USET]);
 #endif
 
   return OK;
