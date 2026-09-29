@@ -161,6 +161,32 @@ struct arch_addrenv_s
 typedef struct arch_addrenv_s arch_addrenv_t;
 #endif
 
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+
+/* Flat build kernel fence.  RET restores PSW, and PSW holds the protection
+ * set (PRS = PSW[15,13,12]), so the set is switched in place, in the
+ * function that keeps running with it.
+ */
+
+unsigned int tricore_addrenv_set(void);
+
+#define TRICORE_PSW_SET_PRS(set) \
+  do \
+    { \
+      uint32_t set_ = (set); \
+      uint32_t psw_; \
+      TRICORE_MFCR(TRICORE_CPU_PSW, psw_); \
+      psw_ &= ~((0x3 << 12) | (0x1 << 15)); \
+      psw_ |= ((set_ >> 2) << 15) | ((set_ & 0x3) << 12); \
+      TRICORE_MTCR(TRICORE_CPU_PSW, psw_); \
+    } \
+  while (0)
+
+#define up_addrenv_enter_kernel() TRICORE_PSW_SET_PRS(0)
+#define up_addrenv_leave_kernel() TRICORE_PSW_SET_PRS(tricore_addrenv_set())
+
+#endif
+
 struct xcptcontext
 {
   uintptr_t *saved_regs;

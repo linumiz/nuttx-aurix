@@ -32,6 +32,7 @@
 
 #include <arch/mpu.h>
 #include "tricore_internal.h"
+#include "sched/sched.h"
 
 /****************************************************************************
  * Private Variables
@@ -1445,3 +1446,31 @@ void mpu_initialize(const struct mpu_region_s *table, size_t count)
 
   mpu_control(true);
 }
+
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+
+/****************************************************************************
+ * Name: tricore_addrenv_set
+ *
+ * Description:
+ *   The protection set the running task uses outside the kernel: the
+ *   application set for a task with a module address environment, else
+ *   the kernel set.
+ *
+ ****************************************************************************/
+
+unsigned int tricore_addrenv_set(void)
+{
+  struct tcb_s *tcb = this_task();
+
+  if (tcb != NULL && tcb->group != NULL &&
+      tcb->group->tg_addrenv_own != NULL &&
+      tcb->group->tg_addrenv_own->addrenv.data)
+    {
+      return MPU_APPSET;
+    }
+
+  return MPU_KSET;
+}
+
+#endif
