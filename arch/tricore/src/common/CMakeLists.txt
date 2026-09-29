@@ -72,7 +72,7 @@ if(CONFIG_TC3X_GPT1_PWM OR CONFIG_TC3X_GPT2_PWM OR CONFIG_TC4X_GPT1_PWM OR CONFI
 endif()
 
 if(CONFIG_ARCH_USE_MPU)
-  list(APPEND SRCS tricore_mpu.c)
+  list(APPEND SRCS tricore_mpu.c tricore_mpuinit.c)
 endif()
 
 if(CONFIG_ARCH_ADDRENV)

@@ -81,6 +81,7 @@ endif
 
 ifeq ($(CONFIG_ARCH_USE_MPU),y)
   CMN_CSRCS += tricore_mpu.c
+  CMN_CSRCS += tricore_mpuinit.c
 endif
 
 ifeq ($(CONFIG_ARCH_ADDRENV),y)
