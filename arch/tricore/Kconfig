@@ -88,18 +88,21 @@ source "arch/tricore/src/aurix/Kconfig"
 
 config ARCH_MPU_NSETS
 	int "Protection sets number"
+	default 6 if ARCH_CHIP_FAMILY_TC3X
 	default 8
 	---help---
 		The protection sets count
 
 config ARCH_MPU_DATA_NREGIONS
 	int "Data regions number"
+	default 18 if ARCH_CHIP_FAMILY_TC3X
 	default 24
 	---help---
 		The data regions count
 
 config ARCH_MPU_CODE_NREGIONS
 	int "Code regions variables"
+	default 10 if ARCH_CHIP_FAMILY_TC3X
 	default 16
 	---help---
 		The code regions count
