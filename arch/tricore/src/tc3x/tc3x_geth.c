@@ -104,7 +104,8 @@ static int init_geth(int port)
 
   up_mdelay(1);
 
-  /* Open all access protection registers */
+  /* Open all access protection registers (Safety ENDINIT protected) */
+  aurix_safety_endinit_enable(false);
   xgmac_write(0xFFFFFFFF, TC3XX_ETH_ACCEN0);
   xgmac_write(0xFFFFFFFF, TC3XX_ETH_ACCEN1);
 
@@ -113,6 +114,8 @@ static int init_geth(int port)
       xgmac_write(0xFFFFFFFF, TC3XX_ETH_ACCEN_CH_WRA(i));
       xgmac_write(0xFFFFFFFF, TC3XX_ETH_ACCEN_CH_WRB(i));
     }
+
+  aurix_safety_endinit_enable(true);
 
   xgmac_write((CONFIG_TRICORE_GETH_GPCTL_ALTI & ~TC3XX_ETH_PHY_MODE_MASK) |
               TC3XX_ETH_PHY_MODE(CONFIG_TRICORE_GETH_PHY_MODE),
