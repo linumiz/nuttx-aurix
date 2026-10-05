@@ -45,7 +45,7 @@
 #define PORT_PROTE_REG(port)                                    \
   (AURIX_PORT_ADDR(port) + PORT_ACCGRP_PROTE(0))
 
-#define AURIX_PROT_STATE_RUN    0
+#define AURIX_PROT_STATE_RUN    4
 #define AURIX_PROT_STATE_CONFIG 1
 #define AURIX_PROT_SWEN         BIT(3)
 
