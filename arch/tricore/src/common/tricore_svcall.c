@@ -113,6 +113,14 @@ void tricore_svcall(volatile void *trap)
 
   if (regs != up_current_regs())
     {
+#ifdef CONFIG_ARCH_ADDRENV
+      /* Set up the address environment of the task that is about to run,
+       * as tricore_doirq() does for an interrupt-level switch.
+       */
+
+      addrenv_switch(this_task());
+#endif
+
       /* Record the new "running" task when context switch occurred.
        * g_running_tasks[] is only used by assertion logic for reporting
        * crashes.
