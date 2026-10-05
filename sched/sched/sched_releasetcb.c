@@ -159,9 +159,14 @@ int nxsched_release_tcb(FAR struct tcb_s *tcb, uint8_t ttype)
 #endif
 
 #ifdef CONFIG_ARCH_ADDRENV
-      /* Release this thread's reference to the address environment */
+      /* Release this thread's reference to the address environment
+       * (if we did not already release it in task_exithook.c)
+       */
 
-      ret = addrenv_leave(tcb);
+      if (tcb->group != NULL)
+        {
+          ret = addrenv_leave(tcb);
+        }
 #endif
 
       /* Leave the group (if we did not already leave in task_exithook.c) */
