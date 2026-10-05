@@ -130,6 +130,12 @@ skip_virt_disable:
 	isync
 #endif
 
+	/* Interrupt vector table setup */
+	mov	%d15, lo:biv_vector
+	addih	%d15, %d15, hi:biv_vector
+	mtcr	TRICORE_CPU_BIV, %d15
+	isync
+
 	/* Stack pointer -> DSPR0 (final user stack) */
 	movh.a	%a10, hi:__USTACK
 	lea	%a10, [%a10], lo:__USTACK
@@ -157,6 +163,16 @@ csa_loop:
 	addi	%d15, %d15, -3
 	mtcr	TRICORE_CPU_LCX, %d15
 	isync
+
+	/* Re-enable endinit protection */
+	jl	tricore_endinit_enable
+	jl	tricore_safety_endinit_enable
+
+	/* The WDTs that run from reset are already counting a short time-out.
+	 * Disable them before the .data/.bss loops, whose length grows with
+	 * the image.
+	 */
+	call	tricore_wdt_disable
 
 	/* Copy .data from flash (LMA) to RAM (VMA) */
 	movh.a	%a0, hi:_data_flash
@@ -187,19 +203,6 @@ clear_bss:
 	jne.a	%a0, %a1, clear_bss
 
 skip_bss:
-
-	/* Interrupt vector table setup */
-	mov	%d15, lo:biv_vector
-	addih	%d15, %d15, hi:biv_vector
-	mtcr	TRICORE_CPU_BIV, %d15
-	isync
-
-	/* Re-enable endinit protection */
-	jl	tricore_endinit_enable
-	jl	tricore_safety_endinit_enable
-
-	/* Disable watchdog */
-	call	tricore_wdt_disable
 
 	mfcr	%d4, TRICORE_CPU_CORE_ID
 	extr.u	%d4, %d4, 0, 3
