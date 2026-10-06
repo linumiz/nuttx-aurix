@@ -37,6 +37,14 @@ struct egtm_ch_s
   uint32_t remaining;   /* 0 = free-run, else periods until auto-stop */
 };
 
+struct egtm_tim_ch_s
+{
+  xcpt_t   cb;
+  uint32_t period;
+  uint32_t high;
+  uint32_t edges;
+};
+
 /****************************************************************************
  * Private Data
  ****************************************************************************/
@@ -45,6 +53,7 @@ struct egtm_ch_s
 
 static struct egtm_ch_s g_ch[EGTM_NCLUSTERS][EGTM_TOM_NCHANNELS];
 static struct egtm_ch_s g_atom_ch[EGTM_NCLUSTERS][EGTM_ATOM_NCHANNELS];
+static struct egtm_tim_ch_s g_tim_ch[EGTM_NCLUSTERS][EGTM_TIM_NCHANNELS];
 
 /* ISR context packs cluster (high byte) and channel (low byte) */
 
@@ -66,8 +75,8 @@ static struct egtm_ch_s g_atom_ch[EGTM_NCLUSTERS][EGTM_ATOM_NCHANNELS];
 
 static void egtm_cmu_clk_enable(uint8_t cmu_clk, uint32_t div)
 {
-  putreg32(PROT_UNLOCK, EGTM_PROTSE);
-  putreg32(PROT_UNLOCK, EGTM_CTRL_PROTE);
+  putreg32(PROT_UNLOCK, EGTM_CFGCMU0_PROTSE);
+  putreg32(PROT_UNLOCK, EGTM_CFGCMU0_PROTE);
 
   /* CLKx_CTRL must only be written while the clock resolution is disabled. */
 
@@ -75,8 +84,13 @@ static void egtm_cmu_clk_enable(uint8_t cmu_clk, uint32_t div)
   putreg32(div & 0xFFFFFFu, EGTM_CMU_CLKX_CTRL(cmu_clk));
   putreg32(CMU_CLK_EN_CLK(cmu_clk),  EGTM_CMU_CLK_EN);
 
-  putreg32(PROT_LOCK_RUN, EGTM_CTRL_PROTE);
-  putreg32(PROT_LOCK_RUN, EGTM_PROTSE);
+  putreg32(PROT_LOCK_RUN, EGTM_CFGCMU0_PROTE);
+  putreg32(PROT_LOCK_RUN, EGTM_CFGCMU0_PROTSE);
+}
+
+static void egtm_endinit_enable(bool enable)
+{
+  (void)enable;
 }
 
 /****************************************************************************
@@ -91,9 +105,9 @@ static void egtm_clc_enable(void)
 {
   int retries = 100000;
 
-  putreg32(PROT_UNLOCK, EGTM_CTRL_PROTE);
+  egtm_endinit_enable(false);
   modreg32(0u, EGTM_CLC_DISR, EGTM_CLC);
-  putreg32(PROT_LOCK_RUN, EGTM_CTRL_PROTE);
+  egtm_endinit_enable(true);
   while ((getreg32(EGTM_CLC) & EGTM_CLC_DISS) && --retries > 0)
     {
     }
@@ -109,17 +123,16 @@ static void egtm_clc_enable(void)
 
 static void egtm_cmu_init(uint32_t gclk_den)
 {
-  /* NUM/DEN are writable only while CLK_EN == 0. */
-
-  putreg32(PROT_UNLOCK, EGTM_PROTSE);
-  putreg32(PROT_UNLOCK, EGTM_CTRL_PROTE);
+  putreg32(PROT_UNLOCK, EGTM_CFGCMU0_PROTSE);
+  putreg32(PROT_UNLOCK, EGTM_CFGCMU0_PROTE);
 
   putreg32(1u,       EGTM_CMU_GCLK_NUM);
   putreg32(gclk_den, EGTM_CMU_GCLK_DEN);
-  putreg32(CMU_CLK_EN_CFGCMU_FXCLK, EGTM_CMU_CLK_EN);
+  putreg32(CMU_CLK_EN_CFGCMU_FXCLK | CMU_CLK_EN_CLK(0),
+           EGTM_CMU_CLK_EN);
 
-  putreg32(PROT_LOCK_RUN, EGTM_CTRL_PROTE);
-  putreg32(PROT_LOCK_RUN, EGTM_PROTSE);
+  putreg32(PROT_LOCK_RUN, EGTM_CFGCMU0_PROTE);
+  putreg32(PROT_LOCK_RUN, EGTM_CFGCMU0_PROTSE);
 }
 
 /****************************************************************************
@@ -213,6 +226,43 @@ static int egtm_tom_isr(int irq, void *context, void *arg)
   if (g_ch[cl][ch].cb != NULL)
     {
       g_ch[cl][ch].cb(irq, context, arg);
+    }
+
+  return OK;
+}
+
+/****************************************************************************
+ * Name: egtm_tim_isr
+ *
+ * Description:
+ *   On NEWVAL, snapshot the measurement and bump the edge count.
+ *
+ ****************************************************************************/
+
+static int egtm_tim_isr(int irq, void *context, void *arg)
+{
+  uint8_t  cl = EGTM_ISR_CTX_CL(arg);
+  uint8_t  ch = EGTM_ISR_CTX_CH(arg);
+  uint32_t notify;
+
+  (void)getreg32(EGTM_ICM_IRQG_TIM);
+
+  notify = getreg32(EGTM_TIM_CH_IRQ_NOTIFY(cl, ch));
+
+  if (notify & TIM_IRQ_NEWVAL)
+    {
+      g_tim_ch[cl][ch].period =
+        getreg32(EGTM_TIM_CH_GPR1(cl, ch)) & TIM_GPR0_VALUE_MASK;
+      g_tim_ch[cl][ch].high   =
+        getreg32(EGTM_TIM_CH_GPR0(cl, ch)) & TIM_GPR0_VALUE_MASK;
+      g_tim_ch[cl][ch].edges += 1u;
+    }
+
+  putreg32(notify, EGTM_TIM_CH_IRQ_NOTIFY(cl, ch));
+
+  if (g_tim_ch[cl][ch].cb != NULL)
+    {
+      g_tim_ch[cl][ch].cb(irq, context, arg);
     }
 
   return OK;
@@ -430,4 +480,119 @@ void tc4x_egtm_atom_stop(uint8_t cl, uint8_t ch)
 
   g_atom_ch[cl][ch].remaining = 0;
   egtm_atom_ch_disable(cl, ch);
+}
+
+/****************************************************************************
+ * Name: tc4x_egtm_tim_setup
+ *
+ * Description:
+ *   Start TIM[cl]_CH[ch] in TPWM mode (DSL=1). CTRL low-byte layout differs
+ *   between cluster 0 and clusters 1-2.
+ *
+ ****************************************************************************/
+
+void tc4x_egtm_tim_setup(uint8_t cl, uint8_t ch, int irq, xcpt_t cb)
+{
+  uint32_t ctrl;
+
+  DEBUGASSERT(cl < EGTM_NCLUSTERS);
+  DEBUGASSERT(ch < EGTM_TIM_NCHANNELS);
+
+  g_tim_ch[cl][ch] = (struct egtm_tim_ch_s){ .cb = cb };
+
+  ctrl = TIM_CTRL_DSL |
+      (TIM_CTRL_GPR_SEL_CNTS_CNT << TIM_CTRL_GPR0_SEL_SHIFT) |
+      (TIM_CTRL_GPR_SEL_CNTS_CNT << TIM_CTRL_GPR1_SEL_SHIFT) |
+      (TIM_MODE_TPWM << ((cl == 0) ? TIM_CTRL_CL0_TIM_MODE_SHIFT
+                                   : TIM_CTRL_CL12_TIM_MODE_SHIFT));
+  putreg32(ctrl, EGTM_TIM_CH_CTRL(cl, ch));
+
+  if (irq >= 0)
+    {
+      putreg32(TIM_IRQ_MODE_PULSE, EGTM_TIM_CH_IRQ_MODE(cl, ch));
+      putreg32(TIM_IRQ_NEWVAL,     EGTM_TIM_CH_IRQ_EN(cl, ch));
+
+      irq_attach(irq, egtm_tim_isr, (void *)EGTM_ISR_CTX_PACK(cl, ch));
+      up_enable_irq(irq);
+    }
+
+  modreg32(TIM_CTRL_TIM_EN, TIM_CTRL_TIM_EN, EGTM_TIM_CH_CTRL(cl, ch));
+}
+
+/****************************************************************************
+ * Name: tc4x_egtm_tim_stop
+ *
+ * Description:
+ *   Mask IRQs and clear TIM_EN.
+ *
+ ****************************************************************************/
+
+void tc4x_egtm_tim_stop(uint8_t cl, uint8_t ch)
+{
+  DEBUGASSERT(cl < EGTM_NCLUSTERS);
+  DEBUGASSERT(ch < EGTM_TIM_NCHANNELS);
+
+  putreg32(0u, EGTM_TIM_CH_IRQ_EN(cl, ch));
+  modreg32(0u, TIM_CTRL_TIM_EN, EGTM_TIM_CH_CTRL(cl, ch));
+}
+
+/****************************************************************************
+ * Name: tc4x_egtm_tim_insel_set
+ *
+ * Description:
+ *   RMW the 4-bit CHxSEL field in TIMnINSEL (pad->TIM input mux).
+ *
+ ****************************************************************************/
+
+void tc4x_egtm_tim_insel_set(uint8_t cl, uint8_t ch, uint8_t src)
+{
+  uint32_t reg;
+
+  DEBUGASSERT(cl < EGTM_NCLUSTERS);
+  DEBUGASSERT(ch < EGTM_TIM_NCHANNELS);
+
+  reg = getreg32(EGTM_TIM_INSEL(cl));
+  reg &= ~TIM_INSEL_MASK(ch);
+  reg |= ((uint32_t)(src & 0xFu)) << TIM_INSEL_SHIFT(ch);
+  putreg32(reg, EGTM_TIM_INSEL(cl));
+}
+
+/****************************************************************************
+ * Name: tc4x_egtm_tim_read
+ *
+ * Description:
+ *   Read the latest period and high-time values and the input edge count.
+ *
+ ****************************************************************************/
+
+void tc4x_egtm_tim_read(uint8_t cl, uint8_t ch,
+                        uint32_t *period, uint32_t *high, uint32_t *edges)
+{
+  uint32_t gpr0;
+  uint32_t gpr1;
+
+  DEBUGASSERT(cl < EGTM_NCLUSTERS);
+  DEBUGASSERT(ch < EGTM_TIM_NCHANNELS);
+
+  gpr1 = getreg32(EGTM_TIM_CH_GPR1(cl, ch)) & TIM_GPR0_VALUE_MASK;
+  gpr0 = getreg32(EGTM_TIM_CH_GPR0(cl, ch)) & TIM_GPR0_VALUE_MASK;
+
+  if (period != NULL)
+    {
+      *period = gpr1;
+    }
+
+  if (high != NULL)
+    {
+      *high = gpr0;
+    }
+
+  if (edges != NULL)
+    {
+      /* ECNT counts both rising and falling filtered input edges and is
+       * available without the optional TIM interrupt route.
+       */
+
+      *edges = getreg32(EGTM_TIM_CH_ECNT(cl, ch)) & 0xFFFFu;
+    }
 }

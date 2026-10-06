@@ -17,7 +17,7 @@
 #ifndef __ARCH_TRICORE_SRC_TC4X_HARDWARE_TC4X_EGTM_H
 #define __ARCH_TRICORE_SRC_TC4X_HARDWARE_TC4X_EGTM_H
 
-/* TC4xx eGTM register map. Per-cluster macros take the cluster index
+/* TC4x eGTM register map. Per-cluster macros take the cluster index
  * `cl` (0..EGTM_NCLUSTERS-1) as their first argument.
  */
 
@@ -33,15 +33,14 @@
 #define EGTM_CLC_DISR     BIT(0)
 #define EGTM_CLC_DISS     BIT(1)
 
-/* PROT registers: PROTE guards E (CLC), PROTSE guards SE (UM p.9057). */
+/* CFGCMU0 protection (module-level) */
 
-#define EGTM_PROTSE       (EGTM_BASE + 0x6001Cu)
-#define EGTM_CTRL_PROTE   (EGTM_BASE + 0x601D0u)
+#define EGTM_CFGCMU0_PROTSE  (EGTM_BASE + 0x6001Cu)
+#define EGTM_CFGCMU0_PROTE   (EGTM_BASE + 0x601D0u)
 
 #define PROT_SWEN         BIT(3)
-#define PROT_STATE_CONFIG 0x1u
 #define PROT_STATE_RUN    0x4u
-#define PROT_UNLOCK       (PROT_SWEN | PROT_STATE_CONFIG)
+#define PROT_UNLOCK       PROT_SWEN
 #define PROT_LOCK_RUN     (PROT_SWEN | PROT_STATE_RUN)
 
 /* CMU (cluster 0 only): GCLK = feGTM * GCLK_NUM / GCLK_DEN */
@@ -135,6 +134,39 @@
 #define EGTM_NCLUSTERS      3u
 #define EGTM_TOM_NCHANNELS  16u
 #define EGTM_ATOM_NCHANNELS 8u
+#define EGTM_TIM_NCHANNELS  8u
+
+/* TIM input selection. */
+
+#define EGTM_TIM_INSEL(n)         (EGTM_BASE + 0x61000u + (n) * 4u)
+#define TIM_INSEL_SHIFT(ch)       ((ch) * 4u)
+#define TIM_INSEL_MASK(ch)        (0xFu << TIM_INSEL_SHIFT(ch))
+
+/* TIM channel registers. */
+
+#define EGTM_TIM_CH_GPR0(cl, ch)       (EGTM_CLS_BASE(cl) + 0x00800u + (ch) * 0x80u)
+#define EGTM_TIM_CH_GPR1(cl, ch)       (EGTM_CLS_BASE(cl) + 0x00804u + (ch) * 0x80u)
+#define EGTM_TIM_CH_ECNT(cl, ch)       (EGTM_CLS_BASE(cl) + 0x0080Cu + (ch) * 0x80u)
+#define EGTM_TIM_CH_CTRL(cl, ch)       (EGTM_CLS_BASE(cl) + 0x00824u + (ch) * 0x80u)
+#define EGTM_TIM_CH_IRQ_NOTIFY(cl, ch) (EGTM_CLS_BASE(cl) + 0x0082Cu + (ch) * 0x80u)
+#define EGTM_TIM_CH_IRQ_EN(cl, ch)     (EGTM_CLS_BASE(cl) + 0x00830u + (ch) * 0x80u)
+#define EGTM_TIM_CH_IRQ_MODE(cl, ch)   (EGTM_CLS_BASE(cl) + 0x00838u + (ch) * 0x80u)
+
+#define EGTM_ICM_IRQG_TIM              (EGTM_CLS_BASE(0) + 0x00408u)
+
+/* TIM control and interrupt fields. */
+
+#define TIM_CTRL_TIM_EN                BIT(0)
+#define TIM_CTRL_DSL                   BIT(13)
+#define TIM_CTRL_CL0_TIM_MODE_SHIFT    3u
+#define TIM_CTRL_CL12_TIM_MODE_SHIFT   1u
+#define TIM_MODE_TPWM                  0u
+#define TIM_CTRL_GPR0_SEL_SHIFT        8u
+#define TIM_CTRL_GPR1_SEL_SHIFT        10u
+#define TIM_CTRL_GPR_SEL_CNTS_CNT      3u
+#define TIM_IRQ_NEWVAL                 BIT(0)
+#define TIM_IRQ_MODE_PULSE             1u
+#define TIM_GPR0_VALUE_MASK            0x00FFFFFFu
 
 /* TOUTSEL: 6 x 5-bit SEL fields per register. SEL field x of
  * TOUTSEL[n] drives pad TOUT(n*6 + x).

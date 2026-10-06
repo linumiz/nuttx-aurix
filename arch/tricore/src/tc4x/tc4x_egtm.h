@@ -58,4 +58,21 @@ void tc4x_egtm_atom_stop(uint8_t cl, uint8_t ch);
 
 void tc4x_egtm_route_tout(uint16_t tout_n, uint8_t sel_code);
 
+/* Configure and start TIM[cl]_CH[ch] in TPWM mode (DSL=1, level-high).
+ * NEWVAL IRQ fires per fresh (GPR0,GPR1). Pass irq<0 to skip IRQ wiring.
+ */
+
+void tc4x_egtm_tim_setup(uint8_t cl, uint8_t ch, int irq, xcpt_t cb);
+
+void tc4x_egtm_tim_stop(uint8_t cl, uint8_t ch);
+
+/* Route pad->TIM[cl]_IN[ch] via TIMnINSEL.CHxSEL. src is a 4-bit code. */
+
+void tc4x_egtm_tim_insel_set(uint8_t cl, uint8_t ch, uint8_t src);
+
+/* Read the latest capture: period, high time, and input edge count. */
+
+void tc4x_egtm_tim_read(uint8_t cl, uint8_t ch,
+                         uint32_t *period, uint32_t *high, uint32_t *edges);
+
 #endif /* __ARCH_TRICORE_SRC_TC4X_TC4X_EGTM_H */
