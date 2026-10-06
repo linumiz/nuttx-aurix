@@ -53,6 +53,10 @@ if(CONFIG_TC4X_GPT1_PWM OR CONFIG_TC4X_GPT2_PWM)
   list(APPEND SRCS tc4x_gpt12_pwm.c)
 endif()
 
+if(CONFIG_TC4X_GPT2_CAP OR CONFIG_TC4X_GPT1_CAP)
+  list(APPEND SRCS tc4x_gpt12_cap.c)
+endif()
+
 if(CONFIG_TC4X_SMU)
   list(APPEND SRCS tc4x_smu.c)
 endif()

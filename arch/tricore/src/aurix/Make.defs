@@ -47,3 +47,7 @@ endif
 ifeq ($(CONFIG_TRICORE_FLASH_MTD),y)
 CMN_CSRCS += tricore_flash.c
 endif
+
+ifneq ($(filter y, $(CONFIG_TC3X_GPT1_CAP) $(CONFIG_TC3X_GPT2_CAP) $(CONFIG_TC4X_GPT1_CAP) $(CONFIG_TC4X_GPT2_CAP)),)
+CMN_CSRCS += tricore_gpt12_cap.c
+endif

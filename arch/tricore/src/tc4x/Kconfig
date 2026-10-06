@@ -589,11 +589,11 @@ endif # TC4X_EGTM_PWM_LOWERHALF
 
 endif # TC4X_EGTM_PWM
 
-# GPT12 PWM — shared instance base address
+# GPT12 — shared instance base address
 config TC4X_GPT120_BASE
 	hex "GPT12 instance base address"
 	default 0xF0020000
-	depends on TC4X_GPT1_PWM || TC4X_GPT2_PWM
+	depends on TC4X_GPT1_PWM || TC4X_GPT2_PWM || TC4X_GPT1_CAP || TC4X_GPT2_CAP
 	---help---
 		Base address of the GPT12 instance used for PWM.
 		GPT120=0xF0020000, GPT121=0xF0020200,
@@ -914,3 +914,196 @@ config TRICORE_GETH_IF_SGMII
 endchoice
 
 endif # TC4X_GETH
+
+# GPT12 Capture
+menuconfig TC4X_GPT2_CAP
+	bool "TC4x GPT2 capture (T5/CAPREL)"
+	default n
+	depends on CAPTURE
+	---help---
+		Enable the GPT2-block capture lower-half driver.  Uses timer
+		T5 and CAPREL to measure the frequency and duty cycle of a
+		signal on the CAPIN input pin.  Registers /dev/capN.
+
+		T5 runs free in Timer mode.  Three consecutive edge captures
+		(rising, falling, rising) give the period and pulse width.
+		Frequency and duty cycle are derived from T5 tick counts.
+
+		CAPREL is shared with the GPT2 PWM path (TC4X_GPT2_PWM).
+		Both cannot be active simultaneously.  start() returns
+		-EBUSY if T6 is already running.
+
+if TC4X_GPT2_CAP
+
+config TC4X_GPT2_CAP_CAPREL_SRN
+	int "GPT2 CAPREL SRN index"
+	default 1408
+	---help---
+		NuttX IRQ number for the GPT12 CAPREL interrupt.
+		Follows the same per-instance SRN block as T2/T3/T4/T6
+		(GPT120=1408, +6 per instance).  Verify against the TC4x
+		device interrupt table before use.
+
+config TC4X_GPT2_CAP_T5I
+	int "T5 input prescaler (T5I field, 0=div1 .. 7=div128)"
+	default 4
+	range 0 7
+	---help---
+		Per-timer prescaler for T5.  T5 clock = fGPT / 2^T5I
+		where fGPT = fSPB / 2 (40 MHz with fSPB = 80 MHz).
+
+config TC4X_GPT2_CAP_CAPIN_SEL
+	int "PISEL.ISCAPIN pin select (0=CAPINA, 1=CAPINB)"
+	default 0
+	range 0 1
+	---help---
+		Selects which physical pin is routed to the CAPIN input.
+		0 = CAPINA, 1 = CAPINB.
+		Verify the alternate-function pin mapping for your device
+		before changing this value.
+
+config TC4X_GPT2_CAP_T3IN
+	bool "Enable T3IN capture input (/dev/cap3)"
+	default n
+	---help---
+		Enable the T3IN capture path using GPT2 T5/CAPREL.
+		T3IN is routed to the CAPREL capture trigger by setting
+		T5CON.CT3=1 in start().  T5 is the shared free-running
+		timebase (same as CAPIN).
+
+		T3IN and CAPIN share T5/CAPREL and the same SRN.  Only
+		one may be active at a time; start() returns -EBUSY if
+		the other channel is already running.
+
+if TC4X_GPT2_CAP_T3IN
+
+config TC4X_GPT2_CAP_T3IN_SEL
+	int "PISEL.IST3IN pin select (0=T3INA .. 3=T3IND)"
+	default 0
+	range 0 3
+	---help---
+		Selects which physical pin is routed to the T3IN input.
+		The PISEL.IST3IN field is 2 bits wide (four options):
+		0 = T3INA, 1 = T3INB, 2 = T3INC, 3 = T3IND.
+		Verify the alternate-function pin mapping for your board
+		before changing this value.
+
+config TC4X_GPT2_CAP_T3IN_PORT
+	int "T3IN GPIO port number (for level sampling in the ISR)"
+	default 2
+	---help---
+		GPIO port that carries the T3IN signal selected above.  The
+		ISR reads this port's IN register to determine edge direction
+		for duty-cycle correction.  Set to match your board wiring.
+
+config TC4X_GPT2_CAP_T3IN_PIN
+	int "T3IN GPIO pin number within the port"
+	default 6
+	range 0 15
+	---help---
+		Pin bit within TC4X_GPT2_CAP_T3IN_PORT carrying T3IN.  Set to
+		match your board wiring.
+
+endif # TC4X_GPT2_CAP_T3IN
+
+endif # TC4X_GPT2_CAP
+
+# GPT1 Capture (T2IN / T4IN using T3 as free-running timer)
+menuconfig TC4X_GPT1_CAP
+	bool "TC4x GPT1 capture (T2IN/T4IN via T3)"
+	default n
+	depends on CAPTURE
+	---help---
+		Enable GPT1-block capture channels using T2 and/or T4 in
+		Capture Mode with T3 as the shared free-running time reference.
+
+		T3 runs in Timer Mode.  T2 (minor=2) or T4 (minor=4) latch
+		the current T3 value on each edge of their respective TxIN
+		input pin.
+
+		Three consecutive edge captures (rising, falling, rising) give
+		period and pulse width.  Frequency and duty cycle are derived
+		from T3 tick counts (16-bit).
+
+		Cannot coexist with TC4X_GPT1_PWM at runtime; start()
+		returns -EBUSY if GPT1 PWM is active.
+
+if TC4X_GPT1_CAP
+
+config TC4X_GPT1_CAP_T2
+	bool "Enable T2IN capture channel (/dev/cap2)"
+	default n
+	---help---
+		Compile support for the T2IN capture path.  Call
+		tc4x_gpt12_cap_register(2) from the board file after
+		configuring the T2IN GPIO pin.
+
+config TC4X_GPT1_CAP_T4
+	bool "Enable T4IN capture channel (/dev/cap4)"
+	default n
+	---help---
+		Compile support for the T4IN capture path.  Call
+		tc4x_gpt12_cap_register(4) from the board file after
+		configuring the T4IN GPIO pin.
+
+config TC4X_GPT1_CAP_T2_SRN
+	int "T2 capture SRN index"
+	depends on TC4X_GPT1_CAP_T2
+	default 1409
+	range 1 2047
+	---help---
+		NuttX IRQ number for the GPT12 T2 capture interrupt.
+		Follows the same per-instance SRN block as CAPREL/T3/T4/T6
+		(GPT120=1409, +6 per instance).  Verify against the TC4x
+		device interrupt table before use.
+
+config TC4X_GPT1_CAP_T3_SRN
+	int "T3 SRN index (reserved)"
+	default 1410
+	range 1 2047
+	---help---
+		NuttX IRQ number for the GPT12 T3 interrupt.  Same node used
+		by TC4X_GPT1_PWM_T3_SRN.  Reserved for future use; not
+		attached at runtime by the capture driver.
+
+config TC4X_GPT1_CAP_T4_SRN
+	int "T4 capture SRN index"
+	depends on TC4X_GPT1_CAP_T4
+	default 1411
+	range 1 2047
+	---help---
+		NuttX IRQ number for the GPT12 T4 capture interrupt.
+		Follows the same per-instance SRN block as CAPREL/T2/T3/T6
+		(GPT120=1411, +6 per instance).  Verify against the TC4x
+		device interrupt table before use.
+
+config TC4X_GPT1_CAP_T3I
+	int "T3 additional prescaler (0=div1 .. 3=div8)"
+	default 0
+	range 0 3
+	---help---
+		Additional per-timer prescaler for T3 beyond BPS1.
+		T3 frequency = (fSPB/4) / 2^(T3I+4).
+
+		NOTE: GPT1 T3I hardware field values 0b000-0b011 select
+		external T3IN trigger inputs; internal prescaler starts at
+		0b100.  The driver adds the required +4 offset automatically.
+
+config TC4X_GPT1_CAP_T2IN_SEL
+	int "PISEL.IST2IN pin select (0=T2INA, 1=T2INB)"
+	depends on TC4X_GPT1_CAP_T2
+	default 0
+	range 0 1
+	---help---
+		Selects which physical pin is routed to T2IN.
+
+config TC4X_GPT1_CAP_T4IN_SEL
+	int "PISEL.IST4IN pin select (0=T4INA .. 3=T4IND)"
+	depends on TC4X_GPT1_CAP_T4
+	default 0
+	range 0 3
+	---help---
+		Selects which physical pin is routed to T4IN.
+		0=T4INA, 1=T4INB, 2=T4INC, 3=T4IND.
+
+endif # TC4X_GPT1_CAP

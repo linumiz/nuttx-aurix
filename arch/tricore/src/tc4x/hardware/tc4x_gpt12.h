@@ -53,6 +53,7 @@
 #define GPT12_ACCEN_WRA_OFFSET     0x040u
 #define GPT12_ACCEN_RDA_OFFSET     0x048u
 
+#define GPT12_EXTRGSEL_OFFSET      0x100u  /* External Trigger Select Register (TC4x-only) */
 #define GPT12_PISEL_OFFSET         0x104u  /* Port Input Select Register */
 #define GPT12_T2CON_OFFSET         0x110u  /* Timer 2 Control Register */
 #define GPT12_T3CON_OFFSET         0x114u  /* Timer 3 Control Register */
@@ -118,6 +119,13 @@
 #define GPT12_TXCON_TXI_T3OTL_POS  5u
 #define GPT12_TXCON_TXI_T3OTL_NEG  6u
 
+/* TxI trigger source values for capture mode (raw, unshifted) */
+
+#define GPT12_TXCON_TXI_DISABLE    0u
+#define GPT12_TXCON_TXI_PIN_POS    1u
+#define GPT12_TXCON_TXI_PIN_NEG    2u
+#define GPT12_TXCON_TXI_PIN_BOTH   3u
+
 /* T6CON — Timer T6 Control Register */
 
 #define GPT12_T6CON_T6I_SHIFT      0u
@@ -147,5 +155,49 @@
 /* Reload value: timer overflows after n ticks. */
 
 #define GPT12_RELOAD(n)            ((uint16_t)(UINT16_MAX - (n)))
+
+/* T5CON — Timer T5 Control Register */
+
+#define GPT12_T5CON_T5I_SHIFT      0u
+#define GPT12_T5CON_T5I_MASK       GENMASK(2, 0)
+#define GPT12_T5CON_T5M_SHIFT      3u
+#define GPT12_T5CON_T5M_MASK       GENMASK(5, 3)
+#define GPT12_T5CON_T5R            BIT(6)    /* Run bit */
+#define GPT12_T5CON_T5UD           BIT(7)
+#define GPT12_T5CON_T5UDE          BIT(8)
+#define GPT12_T5CON_T5RC           BIT(9)
+#define GPT12_T5CON_CT3            BIT(10)   /* 0=CAPIN trigger, 1=T3IN trigger */
+#define GPT12_T5CON_CI_SHIFT       12u
+#define GPT12_T5CON_CI_MASK        GENMASK(13, 12)
+#define GPT12_T5CON_T5CLR          BIT(14)   /* Clear T5 on capture */
+#define GPT12_T5CON_T5SC           BIT(15)   /* Capture T5 into CAPREL */
+
+#define GPT12_T5CON_T5M_TIMER      (0x0u << GPT12_T5CON_T5M_SHIFT)
+
+#define GPT12_T5CON_CI_DISABLE     (0x0u << GPT12_T5CON_CI_SHIFT)
+#define GPT12_T5CON_CI_RISING      (0x1u << GPT12_T5CON_CI_SHIFT)
+#define GPT12_T5CON_CI_FALLING     (0x2u << GPT12_T5CON_CI_SHIFT)
+#define GPT12_T5CON_CI_BOTH        (0x3u << GPT12_T5CON_CI_SHIFT)
+
+/* PISEL — Port Input Select Register */
+
+#define GPT12_PISEL_IST2IN         BIT(0)
+#define GPT12_PISEL_IST2EUD        BIT(1)
+#define GPT12_PISEL_IST3IN_SHIFT   2u
+#define GPT12_PISEL_IST3IN_MASK    GENMASK(3, 2)
+#define GPT12_PISEL_IST3EUD_SHIFT  4u
+#define GPT12_PISEL_IST3EUD_MASK   GENMASK(5, 4)
+#define GPT12_PISEL_IST4IN_SHIFT   6u
+#define GPT12_PISEL_IST4IN_MASK    GENMASK(7, 6)
+#define GPT12_PISEL_IST4EUD_SHIFT  8u
+#define GPT12_PISEL_IST4EUD_MASK   GENMASK(9, 8)
+#define GPT12_PISEL_IST5IN         BIT(10)
+#define GPT12_PISEL_IST5EUD        BIT(11)
+#define GPT12_PISEL_IST6IN         BIT(12)
+#define GPT12_PISEL_IST6EUD        BIT(13)
+#define GPT12_PISEL_ISCAPIN_SHIFT  14u
+#define GPT12_PISEL_ISCAPIN_MASK   GENMASK(15, 14)
+#define GPT12_PISEL_ISCAPIN_A      (0x0u << GPT12_PISEL_ISCAPIN_SHIFT)
+#define GPT12_PISEL_ISCAPIN_B      (0x1u << GPT12_PISEL_ISCAPIN_SHIFT)
 
 #endif /* __ARCH_TRICORE_SRC_TC4X_HARDWARE_TC4X_GPT12_H */

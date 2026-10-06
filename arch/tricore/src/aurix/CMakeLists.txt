@@ -42,4 +42,8 @@ if(CONFIG_TRICORE_FLASH_MTD)
   list(APPEND SRCS tricore_flash.c)
 endif()
 
+if(CONFIG_TC3X_GPT1_CAP OR CONFIG_TC3X_GPT2_CAP OR CONFIG_TC4X_GPT1_CAP OR CONFIG_TC4X_GPT2_CAP)
+  list(APPEND SRCS tricore_gpt12_cap.c)
+endif()
+
 target_sources(arch PRIVATE ${SRCS})

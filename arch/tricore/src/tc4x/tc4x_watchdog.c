@@ -124,6 +124,42 @@ static void tc4x_wdt_disable(uintptr_t ctrla_addr, uintptr_t ctrlb_addr)
   putreg32(ctrla, ctrla_addr);
 }
 
+/* CTRLA.LCK is the TC4x ENDINIT-protection bit (password protected), the
+ * same role tc3x's WDTCON0.ENDINIT plays.  Clearing it opens the window
+ * to write other ENDINIT-protected registers; setting it closes it again.
+ */
+
+static void wdt_ctrla_endinit(uintptr_t ctrla_addr, bool enable)
+{
+  uint32_t ctrla = getreg32(ctrla_addr);
+
+  if (enable)
+    {
+      ctrla |= CTRLA_LCK;
+      putreg32(ctrla, ctrla_addr);
+    }
+  else if (ctrla & CTRLA_LCK)
+    {
+      ctrla &= ~CTRLA_LCK;
+      ctrla ^= CTRLA_PW_MASK;
+      putreg32(ctrla, ctrla_addr);
+    }
+}
+
+void aurix_cpu_endinit_enable(bool enable)
+{
+  uint32_t cpu_id;
+
+  TRICORE_MFCR(TRICORE_CPU_CORE_ID, cpu_id);
+  cpu_id &= TRICORE_CPU_CORE_ID_MASK;
+
+  wdt_ctrla_endinit(WDT_CPU_BASE(cpu_id) + WDT_CTRLA_OFF, enable);
+}
+
+void aurix_safety_endinit_enable(bool enable)
+{
+  wdt_ctrla_endinit(WDT_SYS_CTRLA, enable);
+}
 
 void tricore_wdt_disable(void)
 {

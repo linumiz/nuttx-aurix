@@ -70,6 +70,11 @@ ifeq ($(CONFIG_TC4X_I2S),y)
 CHIP_CSRCS += tc4x_i2s.c
 endif
 
+# GPT12 Capture
+ifneq ($(CONFIG_TC4X_GPT2_CAP)$(CONFIG_TC4X_GPT1_CAP),)
+CHIP_CSRCS += tc4x_gpt12_cap.c
+endif
+
 VPATH += tc4x
 
 ifeq ($(CONFIG_TC4XX_LETH),y)
