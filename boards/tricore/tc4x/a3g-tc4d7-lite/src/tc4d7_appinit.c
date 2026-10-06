@@ -76,6 +76,10 @@ struct mtd_dev_s *tricore_flash_initialize(void);
 #  include "tc4x_egtm_pwm.h"
 #endif
 
+#ifdef CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF
+#  include "tc4x_egtm_capture.h"
+#endif
+
 #ifdef CONFIG_TC4X_ASCLIN_SPI
 #  include <debug.h>
 #  include <nuttx/spi/spi_transfer.h>
@@ -337,6 +341,50 @@ int board_aurix_setup_lin_pin(int idx)
 }
 #endif
 
+#if defined(CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF) && defined(CONFIG_TC4D7_CAP_ANY)
+#  define TC4D7_CAP_PAD(port, padx) \
+     (AURIX_GPIO((port), (padx), GPIO_INPUT, GPIO_PULL_UP) | GPIO_PERIPH_OWN_PAD)
+
+struct tc4d7_cap_row_s
+{
+  int8_t        minor;
+  uint8_t       cluster;
+  uint8_t       ch;
+  gpio_pinset_t pin;
+  uint8_t       input_src;
+  int           irq;
+};
+
+static const struct tc4d7_cap_row_s g_tc4d7_cap_map[] =
+{
+#ifdef CONFIG_TC4D7_CAP_CH0
+  { 0, 0, 0, TC4D7_CAP_PAD(0, 9), 0x1u, -1},
+#endif
+};
+
+static int tc4d7_cap_bringup(void)
+{
+  size_t i;
+  int ret;
+
+  for (i = 0; i < sizeof(g_tc4d7_cap_map) / sizeof(g_tc4d7_cap_map[0]); i++)
+    {
+      ret = tc4x_egtm_capture_register(g_tc4d7_cap_map[i].minor,
+                                        g_tc4d7_cap_map[i].cluster,
+                                        g_tc4d7_cap_map[i].ch,
+                                        g_tc4d7_cap_map[i].pin,
+                                        g_tc4d7_cap_map[i].input_src,
+                                        g_tc4d7_cap_map[i].irq);
+      if (ret < 0)
+        {
+          return ret;
+        }
+    }
+
+  return OK;
+}
+#endif
+
 int board_app_initialize(uintptr_t arg)
 {
   return OK;
@@ -449,6 +497,17 @@ void board_late_initialize(void)
     if (ret < 0)
       {
         _err("PWM bringup failed: %d\n", ret);
+      }
+  }
+#endif
+
+#ifdef CONFIG_TC4D7_CAP_ANY
+  {
+    int ret = tc4d7_cap_bringup();
+
+    if (ret < 0)
+      {
+        _err("TIM capture bringup failed: %d\n", ret);
       }
   }
 #endif

@@ -78,6 +78,10 @@ int mcmcan_board_initialize(void);
 #  include "tc4x_egtm_pwm.h"
 #endif
 
+#ifdef CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF
+#  include "tc4x_egtm_capture.h"
+#endif
+
 
 /****************************************************************************
  * Public Functions
@@ -356,6 +360,50 @@ static int tc4x7_atom_bringup(void)
 }
 #endif
 
+#if defined(CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF) && defined(CONFIG_TC4X7_CAP_ANY)
+#  define TC4X7_CAP_PAD(port, padx) \
+     (AURIX_GPIO((port), (padx), GPIO_INPUT, GPIO_PULL_UP) | GPIO_PERIPH_OWN_PAD)
+
+struct tc4x7_cap_row_s
+{
+  int8_t        minor;
+  uint8_t       cluster;
+  uint8_t       ch;
+  gpio_pinset_t pin;
+  uint8_t       input_src;
+  int           irq;
+};
+
+static const struct tc4x7_cap_row_s g_tc4x7_cap_map[] =
+{
+#ifdef CONFIG_TC4X7_CAP_CH0
+  { 0, 0, 0, TC4X7_CAP_PAD(2, 0), 0x2u, -1},
+#endif
+};
+
+static int tc4x7_cap_bringup(void)
+{
+  size_t i;
+  int ret;
+
+  for (i = 0; i < sizeof(g_tc4x7_cap_map) / sizeof(g_tc4x7_cap_map[0]); i++)
+    {
+      ret = tc4x_egtm_capture_register(g_tc4x7_cap_map[i].minor,
+                                        g_tc4x7_cap_map[i].cluster,
+                                        g_tc4x7_cap_map[i].ch,
+                                        g_tc4x7_cap_map[i].pin,
+                                        g_tc4x7_cap_map[i].input_src,
+                                        g_tc4x7_cap_map[i].irq);
+      if (ret < 0)
+        {
+          return ret;
+        }
+    }
+
+  return OK;
+}
+#endif
+
 #ifdef CONFIG_TC4X_GETH
 int tc4x7_ethernet_initialize(void);
 #endif
@@ -446,6 +494,14 @@ void board_late_initialize(void)
       _err("ATOM PWM bringup failed: %d\n", ret);
     }
 #endif
+
+  #ifdef CONFIG_TC4X7_CAP_ANY
+    ret = tc4x7_cap_bringup();
+    if (ret < 0)
+      {
+        _err("TIM capture bringup failed: %d\n", ret);
+      }
+  #endif
 
 #ifdef CONFIG_TC4X_SMU
   ret = tc4x_smu_initialize();

@@ -164,4 +164,22 @@ endmenu
 
 endif # TC4X_EGTM_PWM_LOWERHALF
 
+if TC4X_EGTM_CAPTURE_LOWERHALF
+
+menu "TC4D7-Lite TIM capture channels"
+
+config TC4D7_CAP_ANY
+	bool
+
+config TC4D7_CAP_CH0
+	bool "/dev/cap0 = P00.9 (X2.12) -> TIM0_CH0 (CH0SEL=0x1)"
+	select TC4D7_CAP_ANY
+	---help---
+		 CH0SEL=0x1 routes P00.9 to TIM[0]_IN[0]. IRQ -1 selects
+		 polling mode.
+
+endmenu
+
+endif # TC4X_EGTM_CAPTURE_LOWERHALF
+
 endif
