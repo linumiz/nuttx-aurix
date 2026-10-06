@@ -54,10 +54,16 @@ endif
 # eGTM
 ifeq ($(CONFIG_TC4X_EGTM_PWM),y)
 CHIP_CSRCS += tc4x_egtm.c
+else ifeq ($(CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF),y)
+CHIP_CSRCS += tc4x_egtm.c
 endif
 
 ifeq ($(CONFIG_TC4X_EGTM_PWM_LOWERHALF),y)
 CHIP_CSRCS += tc4x_egtm_pwm.c
+endif
+
+ifeq ($(CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF),y)
+CHIP_CSRCS += tc4x_egtm_capture.c
 endif
 
 # GPT12 PWM

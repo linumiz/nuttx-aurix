@@ -589,6 +589,31 @@ endif # TC4X_EGTM_PWM_LOWERHALF
 
 endif # TC4X_EGTM_PWM
 
+# eGTM TIM capture
+menuconfig TC4X_EGTM_CAPTURE_LOWERHALF
+	bool "TC4X eGTM TIM capture (/dev/capN)"
+	default n
+	select CAPTURE
+	---help---
+		Wraps the eGTM TIM capture HAL behind the NuttX cap_ops_s
+		vtable so channels are reachable via the upper-half capture
+		character driver (open("/dev/cap<minor>") + CAPIOC_* ioctls).
+		The board bringup must call tc4x_egtm_capture_register()
+		once per /dev/capN node.
+
+if TC4X_EGTM_CAPTURE_LOWERHALF
+
+config TC4X_EGTM_CAPTURE_F_HZ
+	int "TIM tick frequency (Hz) used to derive frequency/duty"
+	default 250000000
+	---help---
+		Frequency of the clock feeding TIM channels. Used by the
+		driver to convert captured tick counts to Hz. Match this to the
+		CMU tap actually selected for TIM (default assumes the FXCLK/2
+		tap shared with TOM, i.e. feGTM / 2).
+
+endif # TC4X_EGTM_CAPTURE_LOWERHALF
+
 # GPT12 — shared instance base address
 config TC4X_GPT120_BASE
 	hex "GPT12 instance base address"
