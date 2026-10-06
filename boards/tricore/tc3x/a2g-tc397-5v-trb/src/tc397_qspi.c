@@ -40,6 +40,10 @@
 
 #ifdef CONFIG_TC3X_QSPI2
 
+#ifdef CONFIG_TC3X_QSPI3
+int tc397_qspi3_init(void);
+#endif
+
 
 
 #define TLF30682_REG_DEVCFG0       0x00u   /* reset 0xF3                   */
@@ -511,6 +515,10 @@ int tc397_qspi_initialize(void)
   tc397_tlf30682_probe(qspi2);
   tc397_tlf30682_write_probe(qspi2);
 
+#ifdef CONFIG_TC3X_QSPI3
+  (void)tc397_qspi3_init();
+#endif
+
   s_initialized = true;
   return OK;
 }
@@ -518,3 +526,46 @@ int tc397_qspi_initialize(void)
 #undef QSPI2_REG
 
 #endif /* CONFIG_TC3X_QSPI2 */
+
+#ifdef CONFIG_TC3X_QSPI3
+
+static void tc397_qspi3_pinmux(void)
+{
+  aurix_config_gpio(AURIX_GPIO(2, 5, GPIO_INPUT,  GPIO_PULL_NONE));
+  aurix_config_gpio(AURIX_GPIO(2, 6, GPIO_PERIPH, GPIO_ALT3));    /* MOSI  */
+  aurix_config_gpio(AURIX_GPIO(2, 7, GPIO_PERIPH, GPIO_ALT3));    /* SCLK  */
+  aurix_config_gpio(AURIX_GPIO(2, 8, GPIO_INPUT,  GPIO_PULL_UP));
+  aurix_config_gpio(AURIX_GPIO(0, 5, GPIO_INPUT,  GPIO_PULL_UP));
+  up_mdelay(2);
+  aurix_config_gpio(AURIX_GPIO(2, 8, GPIO_PERIPH, GPIO_ALT2));    /* SLSO5 */
+  aurix_config_gpio(AURIX_GPIO(0, 5, GPIO_PERIPH, GPIO_ALT3));    /* SLSO3 */
+}
+
+int tc397_qspi3_init(void)
+{
+  FAR struct spi_dev_s *qspi3;
+
+  tc397_qspi3_pinmux();
+
+  qspi3 = tc3x_qspibus_initialize(3);
+  if (qspi3 == NULL)
+    {
+      _err("QSPI3: bus initialize failed\n");
+      return -ENODEV;
+    }
+
+#ifdef CONFIG_SPI_DRIVER
+  {
+    int ret = spi_register(qspi3, 1);
+    if (ret < 0)
+      {
+        _err("QSPI3: spi_register(1) failed: %d\n", ret);
+        return ret;
+      }
+  }
+#endif
+
+  return OK;
+}
+
+#endif /* CONFIG_TC3X_QSPI3 */

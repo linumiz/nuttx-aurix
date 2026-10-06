@@ -109,10 +109,10 @@ int tc397_qspi_initialize(void)
 
 #ifdef CONFIG_SPI_DRIVER
   {
-    int ret = spi_register(dev, 3);
+    int ret = spi_register(dev, 1);
     if (ret < 0)
       {
-        _err("QSPI3: spi_register(3) failed: %d\n", ret);
+        _err("QSPI3: spi_register(1) failed: %d\n", ret);
       }
 
   }
