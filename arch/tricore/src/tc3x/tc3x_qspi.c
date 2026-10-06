@@ -32,7 +32,10 @@
 #include <debug.h>
 
 #include <nuttx/arch.h>
+#include <nuttx/clock.h>
+#include <nuttx/irq.h>
 #include <nuttx/mutex.h>
+#include <nuttx/semaphore.h>
 #include <nuttx/spi/spi.h>
 
 #include "tricore_internal.h"
@@ -45,6 +48,11 @@
 
 #define TC3X_QSPI_POLL_TIMEOUT        1000000u
 
+/* GLOBALCON1.TXFM/RXFM encodings */
+
+#define TC3X_QSPI_FIFO_COMBINED_MODE     0u
+#define TC3X_QSPI_FIFO_SINGLE_MOVE_MODE  1u
+
 
 struct tc3x_qspi_config_s
 {
@@ -53,6 +61,9 @@ struct tc3x_qspi_config_s
   uint8_t   bus;         /* NuttX SPI bus number                           */
   uint8_t   default_cs;  /* Default hardware SLSO index (0..15)            */
   uint8_t   mris;        /* MRST input port selector (0..7)                */
+  uint16_t  srpn_tx;     /* TX service request number                      */
+  uint16_t  srpn_rx;     /* RX service request number                      */
+  uint16_t  srpn_err;    /* Error service request number                   */
 };
 
 struct tc3x_qspi_priv_s
@@ -66,6 +77,15 @@ struct tc3x_qspi_priv_s
   uint8_t                           nbits;
   uint8_t                           cs;
   bool                              initialized;
+
+  sem_t                             sem_transfer;
+  volatile bool                     transfer_active;
+  FAR const void                   *tx_buf;
+  FAR void                         *rx_buf;
+  size_t                            tx_remaining;
+  size_t                            rx_remaining;
+  size_t                            tx_idx;
+  size_t                            rx_idx;
 };
 
 
@@ -89,6 +109,7 @@ static void     tc3x_qspi_sndblock(FAR struct spi_dev_s *dev,
 static void     tc3x_qspi_recvblock(FAR struct spi_dev_s *dev,
                                     FAR void *buffer, size_t nwords);
 #endif
+static int      tc3x_qspi_isr(int irq, FAR void *context, FAR void *arg);
 
 static const struct spi_ops_s g_tc3x_qspi_ops =
 {
@@ -131,6 +152,9 @@ static const struct tc3x_qspi_config_s g_qspi2_config =
   .bus        = 2,
   .default_cs = CONFIG_TC3X_QSPI2_DEFAULT_CS,
   .mris       = 1,
+  .srpn_tx    = CONFIG_TC3X_QSPI2_TXIRQ,
+  .srpn_rx    = CONFIG_TC3X_QSPI2_RXIRQ,
+  .srpn_err   = CONFIG_TC3X_QSPI2_ERIRQ,
 };
 
 static struct tc3x_qspi_priv_s g_qspi2_priv =
@@ -157,6 +181,9 @@ static const struct tc3x_qspi_config_s g_qspi3_config =
   .bus        = 3,
   .default_cs = CONFIG_TC3X_QSPI3_DEFAULT_CS,
   .mris       = 0,
+  .srpn_tx    = CONFIG_TC3X_QSPI3_TXIRQ,
+  .srpn_rx    = CONFIG_TC3X_QSPI3_RXIRQ,
+  .srpn_err   = CONFIG_TC3X_QSPI3_ERIRQ,
 };
 
 static struct tc3x_qspi_priv_s g_qspi3_priv =
@@ -334,6 +361,16 @@ static int qspi_hw_init(struct tc3x_qspi_priv_s *priv)
               TC3X_QSPI_FLAGSCLEAR_USRC |
               TC3X_QSPI_FLAGSCLEAR_ERRORCLEAR_MASK);
 
+  nxsem_init(&priv->sem_transfer, 0, 0);
+
+  irq_attach(cfg->srpn_tx, tc3x_qspi_isr, priv);
+  irq_attach(cfg->srpn_rx, tc3x_qspi_isr, priv);
+  irq_attach(cfg->srpn_err, tc3x_qspi_isr, priv);
+
+  up_enable_irq(cfg->srpn_tx);
+  up_enable_irq(cfg->srpn_rx);
+  up_enable_irq(cfg->srpn_err);
+
   priv->initialized = true;
   spiinfo("QSPI%u initialized base=0x%08lx fSPB=%lu Hz\n",
           cfg->bus, (unsigned long)cfg->base, (unsigned long)cfg->fspb);
@@ -341,29 +378,25 @@ static int qspi_hw_init(struct tc3x_qspi_priv_s *priv)
   return OK;
 }
 
-/* Shift 1..4 bytes through DATAENTRY[0] with one BACONENTRY entry.
- *   is_last=true  -> BACON.LAST=1; engine deactivates SLSO after the chunk.
- *   is_last=false -> engine holds SLSO asserted, waits for the next entry
- *                    (multi-byte CS-held transfers, UM §37.3.2.5).
- * BACON.BYTE=0, BACON.MSB=1, DL = (chunk_bytes*8)-1 (iLLD IfxQspi.c:88-89).
- */
+/* Common BACON fields shared by every frame of a transfer */
 
-static uint32_t qspi_xfer_chunk(struct tc3x_qspi_priv_s *priv,
-                                uint32_t txword, size_t chunk_bytes,
-                                bool is_last)
+static inline uint32_t qspi_bacon_base(const struct tc3x_qspi_priv_s *priv)
 {
-  const struct tc3x_qspi_config_s *cfg = priv->config;
-  uint32_t bacon;
-  uint32_t status;
-  uint32_t timeout;
-  uint32_t dl_bits_minus_1;
+  return TC3X_QSPI_BACON_CS(priv->cs)
+       | TC3X_QSPI_BACON_DL(priv->nbits)
+       | TC3X_QSPI_BACON_MSB
+       | (1u << TC3X_QSPI_BACON_LPRE_SHIFT)
+       | TC3X_QSPI_BACON_LEAD(4)
+       | (1u << TC3X_QSPI_BACON_TPRE_SHIFT)
+       | TC3X_QSPI_BACON_TRAIL(4)
+       | (2u << TC3X_QSPI_BACON_IPRE_SHIFT)
+       | TC3X_QSPI_BACON_IDLE(4);
+}
 
-  if (chunk_bytes < 1 || chunk_bytes > 4)
-    {
-      spierr("QSPI%u: chunk_bytes=%zu out of range\n",
-             cfg->bus, chunk_bytes);
-      return 0;
-    }
+static void qspi_drain_rx(const struct tc3x_qspi_config_s *cfg)
+{
+  uint32_t timeout;
+  uint32_t status;
 
   timeout = 16;
   while (timeout--)
@@ -374,93 +407,114 @@ static uint32_t qspi_xfer_chunk(struct tc3x_qspi_priv_s *priv,
         {
           break;
         }
+
       (void)qspi_getreg(cfg, TC3X_QSPI_RXEXIT_OFFSET);
     }
-
-  timeout = TC3X_QSPI_POLL_TIMEOUT;
-  while (timeout--)
-    {
-      status = qspi_getreg(cfg, TC3X_QSPI_STATUS_OFFSET);
-      if (((status & TC3X_QSPI_STATUS_TXFIFOLEVEL_MASK) >>
-            TC3X_QSPI_STATUS_TXFIFOLEVEL_SHIFT) < 4)
-        {
-          break;
-        }
-    }
-  if (timeout == 0)
-    {
-      spierr("QSPI%u: TX FIFO never drained\n", cfg->bus);
-      return 0;
-    }
-
-  dl_bits_minus_1 = (uint32_t)(chunk_bytes * 8u) - 1u;
-  bacon = TC3X_QSPI_BACON_CS(priv->cs)
-        | ((dl_bits_minus_1 << TC3X_QSPI_BACON_DL_SHIFT) &
-           TC3X_QSPI_BACON_DL_MASK)
-        | TC3X_QSPI_BACON_MSB
-        | (is_last ? TC3X_QSPI_BACON_LAST : 0u)
-        | (1u << TC3X_QSPI_BACON_LPRE_SHIFT)
-        | TC3X_QSPI_BACON_LEAD(4)
-        | (1u << TC3X_QSPI_BACON_TPRE_SHIFT)
-        | TC3X_QSPI_BACON_TRAIL(4)
-        | (2u << TC3X_QSPI_BACON_IPRE_SHIFT)
-        | TC3X_QSPI_BACON_IDLE(4);
-
-  qspi_putreg(cfg, TC3X_QSPI_BACONENTRY_OFFSET, bacon);
-  qspi_putreg(cfg, TC3X_QSPI_DATAENTRY_OFFSET(0), txword);
-
-  timeout = TC3X_QSPI_POLL_TIMEOUT;
-  while (timeout--)
-    {
-      status = qspi_getreg(cfg, TC3X_QSPI_STATUS_OFFSET);
-      if (((status & TC3X_QSPI_STATUS_RXFIFOLEVEL_MASK) >>
-            TC3X_QSPI_STATUS_RXFIFOLEVEL_SHIFT) > 0)
-        {
-          break;
-        }
-      if (status & TC3X_QSPI_STATUS_ERRORFLAGS_MASK)
-        {
-          spierr("QSPI%u: error flags=0x%03lx\n", cfg->bus,
-                 (unsigned long)(status & TC3X_QSPI_STATUS_ERRORFLAGS_MASK));
-          qspi_putreg(cfg, TC3X_QSPI_FLAGSCLEAR_OFFSET,
-                      TC3X_QSPI_FLAGSCLEAR_ERRORCLEAR_MASK);
-          return 0;
-        }
-    }
-  if (timeout == 0)
-    {
-      spierr("QSPI%u: RX FIFO never filled (status=0x%08lx)\n",
-             cfg->bus, (unsigned long)status);
-      return 0;
-    }
-
-  return qspi_getreg(cfg, TC3X_QSPI_RXEXIT_OFFSET);
 }
 
-/* SPI_SEND: single-word path, always LAST=1. The 200-nop spin is
- * load-bearing rate-limiting for the TLF35682 PMIC on QSPI2 — do not
- * remove without measuring on hardware (see CLAUDE.md).
- */
-
-static uint32_t qspi_xfer_word(struct tc3x_qspi_priv_s *priv,
-                               uint32_t txword)
+static void qspi_isr_txload(struct tc3x_qspi_priv_s *priv)
 {
-  size_t chunk_bytes;
-  uint32_t rxword;
+  const struct tc3x_qspi_config_s *cfg = priv->config;
+  uint32_t bacon;
+  uint32_t tx;
+  bool last = (priv->tx_remaining == 1u);
 
-  if (priv->nbits <= 8)        chunk_bytes = 1;
-  else if (priv->nbits <= 16)  chunk_bytes = 2;
-  else if (priv->nbits <= 24)  chunk_bytes = 3;
-  else                         chunk_bytes = 4;
-
-  rxword = qspi_xfer_chunk(priv, txword, chunk_bytes, true);
-
-  for (volatile int i = 0; i < 200; i++)
+  if (priv->tx_buf == NULL)
     {
-      __asm__ __volatile__("nop");
+      tx = 0xffffffffu;
+    }
+  else if (priv->nbits <= 8)
+    {
+      tx = ((FAR const uint8_t *)priv->tx_buf)[priv->tx_idx];
+    }
+  else if (priv->nbits <= 16)
+    {
+      tx = ((FAR const uint16_t *)priv->tx_buf)[priv->tx_idx];
+    }
+  else
+    {
+      tx = ((FAR const uint32_t *)priv->tx_buf)[priv->tx_idx];
     }
 
-  return rxword;
+  bacon = qspi_bacon_base(priv) | (last ? TC3X_QSPI_BACON_LAST : 0u);
+
+  qspi_putreg(cfg, TC3X_QSPI_BACONENTRY_OFFSET, bacon);
+  qspi_putreg(cfg, TC3X_QSPI_DATAENTRY_OFFSET(0), tx);
+
+  priv->tx_idx++;
+  priv->tx_remaining--;
+}
+
+static void qspi_isr_rxread(struct tc3x_qspi_priv_s *priv)
+{
+  const struct tc3x_qspi_config_s *cfg = priv->config;
+  uint32_t rx = qspi_getreg(cfg, TC3X_QSPI_RXEXIT_OFFSET);
+
+  if (priv->rx_buf != NULL)
+    {
+      if (priv->nbits <= 8)
+        {
+          ((FAR uint8_t *)priv->rx_buf)[priv->rx_idx] = (uint8_t)rx;
+        }
+      else if (priv->nbits <= 16)
+        {
+          ((FAR uint16_t *)priv->rx_buf)[priv->rx_idx] = (uint16_t)rx;
+        }
+      else
+        {
+          ((FAR uint32_t *)priv->rx_buf)[priv->rx_idx] = rx;
+        }
+    }
+
+  priv->rx_idx++;
+  priv->rx_remaining--;
+}
+
+static int tc3x_qspi_isr(int irq, FAR void *context, FAR void *arg)
+{
+  struct tc3x_qspi_priv_s *priv = (struct tc3x_qspi_priv_s *)arg;
+  const struct tc3x_qspi_config_s *cfg = priv->config;
+  uint32_t status;
+
+  UNUSED(irq);
+  UNUSED(context);
+
+  status = qspi_getreg(cfg, TC3X_QSPI_STATUS_OFFSET);
+
+  if (status & TC3X_QSPI_STATUS_TXF)
+    {
+      qspi_putreg(cfg, TC3X_QSPI_FLAGSCLEAR_OFFSET, TC3X_QSPI_FLAGSCLEAR_TXC);
+      if (priv->tx_remaining > 0u)
+        {
+          qspi_isr_txload(priv);
+        }
+    }
+
+  if (status & TC3X_QSPI_STATUS_RXF)
+    {
+      qspi_putreg(cfg, TC3X_QSPI_FLAGSCLEAR_OFFSET, TC3X_QSPI_FLAGSCLEAR_RXC);
+      if (priv->rx_remaining > 0u)
+        {
+          qspi_isr_rxread(priv);
+        }
+    }
+
+  if (status & TC3X_QSPI_STATUS_ERRORFLAGS_MASK)
+    {
+      spierr("QSPI%u: error flags=0x%03lx\n", cfg->bus,
+             (unsigned long)(status & TC3X_QSPI_STATUS_ERRORFLAGS_MASK));
+      qspi_putreg(cfg, TC3X_QSPI_FLAGSCLEAR_OFFSET,
+                  TC3X_QSPI_FLAGSCLEAR_ERRORCLEAR_MASK);
+    }
+
+  if (priv->transfer_active &&
+      priv->tx_remaining == 0u && priv->rx_remaining == 0u)
+    {
+      priv->transfer_active = false;
+      nxsem_post(&priv->sem_transfer);
+    }
+
+  return OK;
 }
 
 static int tc3x_qspi_lock(FAR struct spi_dev_s *dev, bool lock)
@@ -538,8 +592,11 @@ static uint8_t tc3x_qspi_status(FAR struct spi_dev_s *dev, uint32_t devid)
 
 static uint32_t tc3x_qspi_send(FAR struct spi_dev_s *dev, uint32_t wd)
 {
-  struct tc3x_qspi_priv_s *priv = (struct tc3x_qspi_priv_s *)dev;
-  return qspi_xfer_word(priv, wd);
+  uint32_t rx = 0u;
+
+  tc3x_qspi_exchange(dev, &wd, &rx, 1u);
+
+  return rx;
 }
 
 #ifdef CONFIG_SPI_EXCHANGE
@@ -553,59 +610,53 @@ static void tc3x_qspi_exchange(FAR struct spi_dev_s *dev,
                                FAR void *rxbuffer, size_t nwords)
 {
   struct tc3x_qspi_priv_s *priv = (struct tc3x_qspi_priv_s *)dev;
-  size_t chunk_bytes;
-  size_t i;
+  const struct tc3x_qspi_config_s *cfg = priv->config;
+  irqstate_t irqflags;
+  uint32_t gc1;
 
   if (nwords == 0)
     {
       return;
     }
 
-  if (priv->nbits <= 8)        chunk_bytes = 1;
-  else if (priv->nbits <= 16)  chunk_bytes = 2;
-  else if (priv->nbits <= 24)  chunk_bytes = 3;
-  else                         chunk_bytes = 4;
+  irqflags = enter_critical_section();
 
-  for (i = 0; i < nwords; i++)
+  qspi_drain_rx(cfg);
+
+  qspi_putreg(cfg, TC3X_QSPI_FLAGSCLEAR_OFFSET,
+              TC3X_QSPI_FLAGSCLEAR_TXC |
+              TC3X_QSPI_FLAGSCLEAR_RXC |
+              TC3X_QSPI_FLAGSCLEAR_USRC |
+              TC3X_QSPI_FLAGSCLEAR_ERRORCLEAR_MASK);
+
+  priv->tx_buf       = txbuffer;
+  priv->rx_buf       = rxbuffer;
+  priv->tx_remaining = nwords;
+  priv->rx_remaining = nwords;
+  priv->tx_idx       = 0u;
+  priv->rx_idx       = 0u;
+
+  gc1 = (TC3X_QSPI_FIFO_SINGLE_MOVE_MODE << TC3X_QSPI_GLOBALCON1_RXFM_SHIFT)
+      | (TC3X_QSPI_FIFO_COMBINED_MODE << TC3X_QSPI_GLOBALCON1_TXFM_SHIFT)
+      | TC3X_QSPI_GLOBALCON1_RXEN;
+  qspi_putreg(cfg, TC3X_QSPI_GLOBALCON1_OFFSET, gc1);
+
+  qspi_isr_txload(priv);
+  priv->transfer_active = true;
+
+  qspi_modreg(cfg, TC3X_QSPI_GLOBALCON1_OFFSET,
+              TC3X_QSPI_GLOBALCON1_TXEN, 0u);
+
+  leave_critical_section(irqflags);
+
+  if (nxsem_tickwait_uninterruptible(&priv->sem_transfer, SEC2TICK(2)) < 0)
     {
-      uint32_t tx = 0xffffffffu;
-      uint32_t rx;
-      bool is_last = (i == nwords - 1);
-
-      if (txbuffer != NULL)
-        {
-          if (priv->nbits <= 8)
-            {
-              tx = ((const uint8_t *)txbuffer)[i];
-            }
-          else if (priv->nbits <= 16)
-            {
-              tx = ((const uint16_t *)txbuffer)[i];
-            }
-          else
-            {
-              tx = ((const uint32_t *)txbuffer)[i];
-            }
-        }
-
-      rx = qspi_xfer_chunk(priv, tx, chunk_bytes, is_last);
-
-      if (rxbuffer != NULL)
-        {
-          if (priv->nbits <= 8)
-            {
-              ((uint8_t *)rxbuffer)[i]  = (uint8_t)rx;
-            }
-          else if (priv->nbits <= 16)
-            {
-              ((uint16_t *)rxbuffer)[i] = (uint16_t)rx;
-            }
-          else
-            {
-              ((uint32_t *)rxbuffer)[i] = rx;
-            }
-        }
+      spierr("QSPI%u: transfer timeout, tx_remaining=%zu rx_remaining=%zu\n",
+             cfg->bus, priv->tx_remaining, priv->rx_remaining);
     }
+
+  priv->transfer_active = false;
+  qspi_putreg(cfg, TC3X_QSPI_GLOBALCON1_OFFSET, 0u);
 }
 #else
 static void tc3x_qspi_sndblock(FAR struct spi_dev_s *dev,
