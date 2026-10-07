@@ -122,3 +122,22 @@ endif
 ifeq ($(CONFIG_LIBCXXTOOLCHAIN),y)
   EXTRA_LIBS += $(wildcard $(shell $(CC) $(ARCHCPUFLAGS) --print-file-name=libc++.a))
 endif
+
+# Loadable module definitions
+
+CMODULEFLAGS = $(CFLAGS) -fvisibility=hidden
+LDMODULEFLAGS = -r -nostartfiles -nostdlib $(ARCHCPUFLAGS) -T $(call CONVERT_PATH,$(TOPDIR)/libs/libc/elf/gnu-elf.ld)
+
+# ELF module definitions
+
+CELFFLAGS = $(CFLAGS) -fvisibility=hidden
+CXXELFFLAGS = $(CXXFLAGS) -fvisibility=hidden
+
+LDELFFLAGS += -nostartfiles -nostdlib $(ARCHCPUFLAGS)
+ifneq ($(CONFIG_BINFMT_ELF_EXECUTABLE),y)
+  LDELFFLAGS += -r
+endif
+
+ifneq ($(CONFIG_BUILD_KERNEL),y)
+  LDELFFLAGS += $(TOPDIR)$(DELIM)arch$(DELIM)tricore$(DELIM)src$(DELIM)crt0.o
+endif

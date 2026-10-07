@@ -154,7 +154,7 @@ class GnuToolchain(Toolchain):
 
     def run_ld(self, args, in_elf, in_ld, out_elf, gc_sections=True):
         nostart = []
-        if args.ld.endswith("cc"):
+        if args.ld.endswith(("cc", "clang")):
             nostart = ["-nostartfiles", "-nostdlib"]
             if gc_sections:
                 nostart.extend(["-Wl,--gc-sections"])
@@ -654,12 +654,36 @@ def generate_fixup_hex(args):
         str(args.outdir / "fixup" / "elf_fixup.o"),
     )
 
+    fixup_obj = str(args.outdir / "fixup" / "elf_fixup.o")
+    fixup_hex = str(args.outdir / "hex" / "elf_fixup.hex")
+
+    if "llvm-objcopy" in args.objcopy:
+        # llvm-objcopy cannot move a section of a relocatable object, so
+        # link the table at its address and convert the linked file.
+
+        fixup_elf = str(args.outdir / "fixup" / "elf_fixup.elf")
+        run_command(
+            [
+                args.ld,
+                "-nostartfiles",
+                "-nostdlib",
+                f"-Wl,--section-start=.rodata={hex(args.fixup_addr)}",
+                "-Wl,-e,0",
+                fixup_obj,
+                "-o",
+                fixup_elf,
+            ]
+            + args.cflags
+        )
+        args.toolchain.run_hex(args, fixup_elf, fixup_hex, extern=["-j", ".rodata"])
+        return
+
     rodata_cmd = ["--change-section-address", f".rodata={args.fixup_addr}"]
 
     args.toolchain.run_hex(
         args,
-        str(args.outdir / "fixup" / "elf_fixup.o"),
-        str(args.outdir / "hex" / "elf_fixup.hex"),
+        fixup_obj,
+        fixup_hex,
         extern=rodata_cmd,
     )
 
