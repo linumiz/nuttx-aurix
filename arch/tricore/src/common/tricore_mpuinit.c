@@ -148,6 +148,21 @@ void tricore_mpuinit(void)
           [MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW,
         },
     },
+#ifdef CONFIG_ELF_FIXUP
+    {
+      /* Fixed-address module RAM: the loader fills it and the kernel
+       * side of every call from a module reads and writes it.
+       */
+
+      .base   = CONFIG_ELF_FIXUP_RAM_START,
+      .size   = CONFIG_ELF_FIXUP_RAM_SIZE,
+      .cpuset = ALL_CPUS,
+      .flags  =
+        {
+          [MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW,
+        },
+    },
+#endif
     {
       /* Bus-master buffers; cpuset 0 skips the range when the linker
        * script has no such section.
