@@ -5,6 +5,16 @@
 
 if ARCH_BOARD_A2G_TC375_LITE
 
+config TC375_BOARD_LATE_INIT
+	bool
+	default y
+	select BOARD_LATE_INITIALIZE
+	---help---
+		board_app_initialize() in tc375_appinit.c (GPT12 PWM/capture,
+		SMU, WDT, CAN, buttons, ethernet registration) only runs from
+		board_late_initialize(), which requires CONFIG_BOARD_LATE_INITIALIZE.
+		Force it on so it can't be forgotten in a defconfig/menuconfig pass.
+
 config BOARD_PHY_AUTONEG
 	bool "Ethernet PHY autonegotiation"
 	default y
