@@ -81,9 +81,9 @@ extern uint8_t _edma_data[] weak_data;
 
 void tricore_mpuinit(void)
 {
-  /* Every range is open to the kernel.  The application set only executes
-   * flash here; the address environment adds the rest per task.  It never
-   * executes RAM: applications run from flash.
+  /* Every range is open to the kernel.  The application set executes and
+   * reads flash here; the address environment adds the rest per task.  It
+   * never executes RAM: applications run from flash.
    */
 
   const struct mpu_region_s table[] =
@@ -101,7 +101,7 @@ void tricore_mpuinit(void)
     {
       /* .rodata sits inside .text and .data is loaded from flash, so
        * flash needs a data range with read enable as well as the code
-       * range.
+       * range.  Kernel libc in the application set reads it too.
        */
 
       .base   = CONFIG_FLASH_START,
@@ -109,7 +109,8 @@ void tricore_mpuinit(void)
       .cpuset = ALL_CPUS,
       .flags  =
         {
-          [MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RE,
+          [MPU_KSET]   = REGION_TYPE_DATA | REGION_ATTR_RE,
+          [MPU_APPSET] = REGION_TYPE_DATA | REGION_ATTR_RE,
         },
     },
     {

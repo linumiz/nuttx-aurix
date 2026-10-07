@@ -508,12 +508,15 @@ def generate_link_script(
                 heap_size = symbol.value
 
             if symbol.shndx == 0 and symbol.name != "":
+                # A syscall wrapper switches to the kernel protection set;
+                # the module must call it, not the function it wraps.
+                names = ("__wrap_" + symbol.name, symbol.name)
                 nuttx_symbol = next(
-                    (s for s in nuttx_symbols if s.name == symbol.name), None
+                    (s for n in names for s in nuttx_symbols if s.name == n), None
                 )
                 if not nuttx_symbol:
                     continue
-                extern_symbols[nuttx_symbol.name] = nuttx_symbol.value
+                extern_symbols[symbol.name] = nuttx_symbol.value
 
     args.toolchain.run_cpp(
         args,
