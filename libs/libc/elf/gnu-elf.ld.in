@@ -42,7 +42,7 @@
 #endif
 
 #ifndef SECTIONS_ALIGN
-#  if defined(CONFIG_LIBC_ARCH_ELF_64BIT)
+#  if defined(CONFIG_LIBC_ARCH_ELF_64BIT) || defined(CONFIG_ARCH_TRICORE)
 #    define SECTIONS_ALIGN 8
 #  else
 #    define SECTIONS_ALIGN 4
