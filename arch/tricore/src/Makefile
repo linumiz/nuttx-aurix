@@ -46,10 +46,11 @@ AFLAGS += $(INCLUDES)
 
 NUTTX = $(call CONVERT_PATH,$(TOPDIR)$(DELIM)nuttx$(EXEEXT))
 
-# Additional rules for system call wrapper
+# Additional rules for system call wrapper.  LD is the compiler driver,
+# so hand the response file to the linker unexpanded.
 
 ifeq ($(CONFIG_LIB_SYSCALL_WRAPPER),y)
-  EXTRALINKCMDS += @$(TOPDIR)/syscall/syscall_wraps.ldcmd
+  EXTRALINKCMDS += -Wl,@$(TOPDIR)/syscall/syscall_wraps.ldcmd
 endif
 
 # The "head" objects
