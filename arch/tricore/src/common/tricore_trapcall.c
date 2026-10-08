@@ -30,11 +30,15 @@
 #include <stdint.h>
 #include <assert.h>
 #include <debug.h>
+#include <signal.h>
+#include <unistd.h>
 
 #include <nuttx/arch.h>
 #include <nuttx/irq.h>
 #include <arch/arch.h>
+#include <arch/mpu.h>
 
+#include "sched/sched.h"
 #include "tricore_internal.h"
 
 /****************************************************************************
@@ -187,6 +191,10 @@ void tricore_trap_handler(uint32_t tclass, uint32_t tin)
 {
   uintptr_t *regs;
   uintptr_t pcxi;
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+  uintptr_t *upper;
+  uintptr_t psw;
+#endif
 
   if (tclass == TRICORE_CLASS_SYSCALL)
     {
@@ -206,4 +214,22 @@ void tricore_trap_handler(uint32_t tclass, uint32_t tin)
             "at %08lx\n", tclass, tin, tricore_trap_cause_str(tclass, tin),
             (unsigned long)regs[REG_LPC]);
   up_dump_register(regs);
+
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+  /* A fault in the application set is the task's own: return from the
+   * trap into _exit(SIGSEGV) in the kernel set instead of resuming it.
+   */
+
+  upper = tricore_csa2addr(regs[REG_LPCXI]);
+  psw = upper[REG_PSW];
+
+  if ((((psw >> 15) & 0x1) << 2 | ((psw >> 12) & 0x3)) == MPU_APPSET)
+    {
+      lowsyslog("Segmentation fault in %s\n", get_task_name(this_task()));
+
+      upper[REG_PSW] = psw & ~((0x3 << 12) | (0x1 << 15));
+      regs[REG_LPC]  = (uintptr_t)_exit;
+      regs[REG_D4]   = SIGSEGV;
+    }
+#endif
 }
