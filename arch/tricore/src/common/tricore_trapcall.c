@@ -220,7 +220,15 @@ void tricore_trap_handler(uint32_t tclass, uint32_t tin)
    * trap into _exit(SIGSEGV) in the kernel set instead of resuming it.
    */
 
+#  ifdef CONFIG_ARCH_HAVE_PPRS
+  /* TC1.8 moves the trapped set into PPRS on trap entry, and the call into
+   * this handler saves it in its own CSA (TC1.8 arch manual vol. 1, 4.6).
+   */
+
+  upper = tricore_csa2addr(pcxi);
+#  else
   upper = tricore_csa2addr(regs[REG_LPCXI]);
+#  endif
   psw = upper[REG_PSW];
 
   if ((((psw >> 15) & 0x1) << 2 | ((psw >> 12) & 0x3)) == MPU_APPSET)
