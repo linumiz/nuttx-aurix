@@ -82,8 +82,8 @@ extern uint8_t _edma_data[] weak_data;
 void tricore_mpuinit(void)
 {
   /* Every range is open to the kernel.  The application set executes and
-   * reads flash here; the address environment adds the rest per task.  It
-   * never executes RAM: applications run from flash.
+   * reads flash and reads kernel RAM here; the address environment adds the
+   * rest per task.  It never executes RAM: applications run from flash.
    */
 
   const struct mpu_region_s table[] =
@@ -114,12 +114,18 @@ void tricore_mpuinit(void)
         },
     },
     {
+      /* Kernel libc running in the application set reads kernel state,
+       * such as the running task and the interrupt context, without a
+       * system call.
+       */
+
       .base   = TRICORE_CPU_SRAM_BASE,
       .size   = TRICORE_CPU_SRAM_SIZE,
       .cpuset = ALL_CPUS,
       .flags  =
         {
-          [MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW,
+          [MPU_KSET]   = REGION_TYPE_DATA | REGION_ATTR_RW,
+          [MPU_APPSET] = REGION_TYPE_DATA | REGION_ATTR_RE,
         },
     },
     {
@@ -128,7 +134,8 @@ void tricore_mpuinit(void)
       .cpuset = ALL_CPUS,
       .flags  =
         {
-          [MPU_KSET] = REGION_TYPE_DATA | REGION_ATTR_RW,
+          [MPU_KSET]   = REGION_TYPE_DATA | REGION_ATTR_RW,
+          [MPU_APPSET] = REGION_TYPE_DATA | REGION_ATTR_RE,
         },
     },
     {
