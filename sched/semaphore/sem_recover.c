@@ -95,9 +95,16 @@ void nxsem_recover(FAR struct tcb_s *tcb)
 
       nxsem_canceled(tcb, sem);
 
-      /* Remove the tcb from the semaphore wait list if it exists there */
+      /* Remove the tcb from the semaphore wait list if it is still there.
+       * The caller may already have unlinked it, and dq_rem() of a node
+       * with NULL links would empty the whole list.
+       */
 
-      dq_rem((FAR dq_entry_t *)tcb, SEM_WAITLIST(sem));
+      if (tcb->blink != NULL ||
+          dq_peek(SEM_WAITLIST(sem)) == (FAR dq_entry_t *)tcb)
+        {
+          dq_rem((FAR dq_entry_t *)tcb, SEM_WAITLIST(sem));
+        }
 
       /* And increment the count on the semaphore.  This releases the count
        * that was taken by sem_wait().  This count decremented the semaphore
