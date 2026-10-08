@@ -206,7 +206,10 @@ CXXELFFLAGS = $(CXXFLAGS) -fvisibility=hidden
 
 LDELFFLAGS += $(ARCHCPUFLAGS)
 ifneq ($(CONFIG_BINFMT_ELF_EXECUTABLE),y)
-  LDELFFLAGS += -r
+  # This ld adds a section's offset in the merged output twice to the
+  # relocation addends of a partial link; keep every input section apart.
+
+  LDELFFLAGS += -r -Wl,--unique='*'
 endif
 
 ifneq ($(CONFIG_BUILD_KERNEL),y)
