@@ -98,6 +98,19 @@ static int restart_handler(FAR void *cookie)
 
 static void nxtask_reset_task(FAR struct tcb_s *tcb, bool remove)
 {
+  /* Remove the TCB from whatever list it is in.  After this point, the TCB
+   * should no longer be accessible to the system.  Keep the state so that
+   * nxtask_recover() still sees what the task was blocked on.
+   */
+
+  if (remove)
+    {
+      uint8_t task_state = tcb->task_state;
+
+      nxsched_remove_readytorun(tcb);
+      tcb->task_state = task_state;
+    }
+
   /* Try to recover from any bad states */
 
   nxtask_recover(tcb);
@@ -107,15 +120,6 @@ static void nxtask_reset_task(FAR struct tcb_s *tcb, bool remove)
 #ifdef HAVE_GROUP_MEMBERS
   group_kill_children(tcb);
 #endif
-
-  /* Remove the TCB from whatever list it is in.  After this point, the TCB
-   * should no longer be accessible to the system
-   */
-
-  if (remove)
-    {
-      nxsched_remove_readytorun(tcb);
-    }
 
   /* Deallocate anything left in the TCB's signal queues */
 
