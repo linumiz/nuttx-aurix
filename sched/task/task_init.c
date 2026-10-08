@@ -32,6 +32,7 @@
 #include <assert.h>
 #include <errno.h>
 
+#include <nuttx/addrenv.h>
 #include <nuttx/arch.h>
 #include <nuttx/queue.h>
 #include <nuttx/sched.h>
@@ -92,6 +93,10 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
                 FAR const posix_spawn_file_actions_t *actions)
 {
   uint8_t ttype = tcb->flags & TCB_FLAG_TTYPE_MASK;
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+  FAR struct tcb_s *rtcb = this_task();
+  bool join = false;
+#endif
   int ret;
 
   sched_trace_begin();
@@ -100,6 +105,19 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
   /* Only tasks and kernel threads can be initialized in this way */
 
   DEBUGASSERT(tcb && ttype != TCB_FLAG_TTYPE_PTHREAD);
+#endif
+
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+  /* A task started by a task with an address environment shares it, so
+   * its heap and stack come from that environment as well.
+   */
+
+  if (ttype == TCB_FLAG_TTYPE_TASK && tcb->addrenv_curr == NULL &&
+      rtcb->group != NULL && rtcb->group->tg_addrenv_own != NULL)
+    {
+      tcb->addrenv_curr = rtcb->group->tg_addrenv_own;
+      join = true;
+    }
 #endif
 
   /* Create a new task group */
@@ -192,6 +210,17 @@ int nxtask_init(FAR struct tcb_s *tcb, const char *name, int priority,
     {
       goto errout_with_group;
     }
+
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
+  if (join)
+    {
+      ret = addrenv_join(rtcb, tcb);
+      if (ret < 0)
+        {
+          goto errout_with_group;
+        }
+    }
+#endif
 
   /* Now we have enough in place that we can join the group */
 
