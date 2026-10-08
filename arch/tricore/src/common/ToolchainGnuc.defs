@@ -199,6 +199,12 @@ endif
 CMODULEFLAGS = $(CFLAGS) -fvisibility=hidden
 LDMODULEFLAGS = -r $(ARCHCPUFLAGS) -T $(call CONVERT_PATH,$(TOPDIR)/libs/libc/elf/gnu-elf.ld)
 
+# Same partial-link addend bug as below. Keep code and data apart, but let
+# the script still merge .ctors into the single .init_array the loader reads.
+
+LDMODULEFLAGS += -Wl,--unique='.text*' -Wl,--unique='.rodata*'
+LDMODULEFLAGS += -Wl,--unique='.data*' -Wl,--unique='.bss*'
+
 # ELF module definitions
 
 CELFFLAGS = $(CFLAGS) -fvisibility=hidden
