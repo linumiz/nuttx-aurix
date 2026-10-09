@@ -30,11 +30,13 @@
 
 /* QSPI module base addresses (TC397 / TC39xB) -----------------------------*/
 
-#define TC3X_QSPI0_BASE         0xF0001C00u
-#define TC3X_QSPI1_BASE         0xF0001D00u
-#define TC3X_QSPI2_BASE         0xF0001E00u
-#define TC3X_QSPI3_BASE         0xF0001F00u
-#define TC3X_QSPI4_BASE         0xF0002000u
+#define TC3X_QSPI_BASE(n)       (0xF0001C00u + (n) * 0x100u)
+
+#define TC3X_QSPI0_BASE         TC3X_QSPI_BASE(0)
+#define TC3X_QSPI1_BASE         TC3X_QSPI_BASE(1)
+#define TC3X_QSPI2_BASE         TC3X_QSPI_BASE(2)
+#define TC3X_QSPI3_BASE         TC3X_QSPI_BASE(3)
+#define TC3X_QSPI4_BASE         TC3X_QSPI_BASE(4)
 
 /* QSPI register offsets ---------------------------------------------------*/
 

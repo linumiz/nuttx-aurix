@@ -46,4 +46,8 @@ if(CONFIG_TC3X_GPT1_CAP OR CONFIG_TC3X_GPT2_CAP OR CONFIG_TC4X_GPT1_CAP OR CONFI
   list(APPEND SRCS tricore_gpt12_cap.c)
 endif()
 
+if(CONFIG_TC3X_QSPI OR CONFIG_TC4X_QSPI)
+  list(APPEND SRCS aurix_qspi.c)
+endif()
+
 target_sources(arch PRIVATE ${SRCS})

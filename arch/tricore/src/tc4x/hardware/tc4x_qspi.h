@@ -32,14 +32,16 @@
 
 /* QSPI module base addresses (TC4Dx) */
 
-#define TC4X_QSPI0_BASE         0xF4401000u
-#define TC4X_QSPI1_BASE         0xF4401200u
-#define TC4X_QSPI2_BASE         0xF4401400u
-#define TC4X_QSPI3_BASE         0xF4401600u
-#define TC4X_QSPI4_BASE         0xF4401800u
-#define TC4X_QSPI5_BASE         0xF4401A00u
-#define TC4X_QSPI6_BASE         0xF4401C00u
-#define TC4X_QSPI7_BASE         0xF4401E00u
+#define TC4X_QSPI_BASE(n)       (0xF4401000u + (n) * 0x200u)
+
+#define TC4X_QSPI0_BASE         TC4X_QSPI_BASE(0)
+#define TC4X_QSPI1_BASE         TC4X_QSPI_BASE(1)
+#define TC4X_QSPI2_BASE         TC4X_QSPI_BASE(2)
+#define TC4X_QSPI3_BASE         TC4X_QSPI_BASE(3)
+#define TC4X_QSPI4_BASE         TC4X_QSPI_BASE(4)
+#define TC4X_QSPI5_BASE         TC4X_QSPI_BASE(5)
+#define TC4X_QSPI6_BASE         TC4X_QSPI_BASE(6)
+#define TC4X_QSPI7_BASE         TC4X_QSPI_BASE(7)
 
 /* QSPI register offsets */
 
