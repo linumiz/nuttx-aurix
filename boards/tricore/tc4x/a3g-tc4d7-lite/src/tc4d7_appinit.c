@@ -365,14 +365,23 @@ void board_aurix_setup_serial_pin(int idx)
 
 int board_aurix_setup_lin_pin(int idx)
 {
-  if (idx != 1)
+  switch (idx)
     {
-      return -ENODEV;
-    }
+      case 1:
+        aurix_config_gpio(AURIX_GPIO(15, 0, GPIO_PERIPH, GPIO_ALT2) |
+                          GPIO_OPEN_DRAIN);
+        aurix_config_gpio(AURIX_GPIO(15, 1, GPIO_INPUT, GPIO_PULL_UP));
+        break;
 
-  aurix_config_gpio(AURIX_GPIO(15, 0, GPIO_PERIPH, GPIO_ALT2) |
-                    GPIO_OPEN_DRAIN);
-  aurix_config_gpio(AURIX_GPIO(15, 1, GPIO_INPUT, GPIO_PULL_UP));
+      case 3:
+        aurix_config_gpio(AURIX_GPIO(15, 6, GPIO_PERIPH, GPIO_ALT2) |
+                          GPIO_OPEN_DRAIN);
+        aurix_config_gpio(AURIX_GPIO(15, 7, GPIO_INPUT, GPIO_PULL_UP));
+        break;
+
+      default:
+        return -ENODEV;
+    }
 
   return ASCLIN_IOCR_ALTI_A;
 }
