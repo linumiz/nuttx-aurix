@@ -209,13 +209,13 @@ menuconfig TRICORE_LIN_SOCKET
 	depends on NET_CAN
 	select NET_CAN_HAVE_ERRORS
 	---help---
-		Drive ASCLIN instances as SocketCAN native LIN master
-		(commander) interfaces.  Every enabled instance registers as
-		the next free "lin%d" network device, in ascending ASCLIN
-		order.  ASCLIN0, ASCLIN1 and ASCLIN4 are offered.  The service
-		request numbers follow from the instance index and the RX
-		input select (IOCR.ALTI) is returned by the board pin hook
-		board_aurix_setup_lin_pin().
+		Drive ASCLIN instances as SocketCAN native LIN interfaces.
+		Every enabled instance registers as the next free "lin%d"
+		network device, in ascending ASCLIN order.  ASCLIN0, ASCLIN1,
+		ASCLIN3 and ASCLIN4 are offered, each as master (commander)
+		or slave (responder).  The service request numbers follow
+		from the instance index and the RX input select (IOCR.ALTI)
+		is returned by the board pin hook board_aurix_setup_lin_pin().
 
 if TRICORE_LIN_SOCKET
 
@@ -230,6 +230,22 @@ config TRICORE_LIN_CLK_SRC
 	---help---
 		2 selects fASCLINF, 4 selects fASCLINS.
 
+config TRICORE_LIN_SLAVE
+	bool
+
+config TRICORE_LIN_WAKEUP
+	bool "LIN bus sleep and wake-up"
+	default n
+	---help---
+		Report bus idle (LIN_EVT_SLEEP_IDLE) and received wake-up pulses
+		(LIN_EVT_WAKEUP_PASSIVE) as LIN_EVT_FLAG frames, and send a wake-up
+		pulse when a LIN_EVT_FLAG frame with LIN_EVT_WAKEUP is written.
+
+config TRICORE_LIN_BUS_IDLE_MS
+	int "LIN bus idle timeout (ms)"
+	default 4000
+	depends on TRICORE_LIN_WAKEUP
+
 config TRICORE_LIN0
 	bool "LIN on ASCLIN0"
 	default n
@@ -238,6 +254,28 @@ config TRICORE_LIN0_BAUD
 	int "ASCLIN0 LIN bit rate (bps)"
 	depends on TRICORE_LIN0
 	default 19200
+
+config TRICORE_LIN0_SLAVE
+	bool "ASCLIN0 LIN slave (responder)"
+	depends on TRICORE_LIN0
+	default n
+	select TRICORE_LIN_SLAVE
+	---help---
+		Run ASCLIN0 as a LIN slave.  A write stores the response for
+		the frame ID: data frames are sent when the header is seen,
+		an RTR frame declares a response to receive with that length,
+		and a zero length frame drops the ID.
+
+config TRICORE_LIN0_AUTOBAUD
+	bool "ASCLIN0 LIN slave autobaud detection"
+	depends on TRICORE_LIN0_SLAVE
+	default y
+	---help---
+		Measure the sync byte of every header and follow the master's
+		bit rate.  TRICORE_LIN0_BAUD is the nominal rate: a master more
+		than about 14 percent away from it is rejected and reported as
+		a LIN_ERR_RX_SYNC error frame.  When disabled, the slave runs
+		at the fixed TRICORE_LIN0_BAUD rate.
 
 config TRICORE_LIN1
 	bool "LIN on ASCLIN1"
@@ -248,6 +286,59 @@ config TRICORE_LIN1_BAUD
 	depends on TRICORE_LIN1
 	default 19200
 
+config TRICORE_LIN1_SLAVE
+	bool "ASCLIN1 LIN slave (responder)"
+	depends on TRICORE_LIN1
+	default n
+	select TRICORE_LIN_SLAVE
+	---help---
+		Run ASCLIN1 as a LIN slave.  A write stores the response for
+		the frame ID: data frames are sent when the header is seen,
+		an RTR frame declares a response to receive with that length,
+		and a zero length frame drops the ID.
+
+config TRICORE_LIN1_AUTOBAUD
+	bool "ASCLIN1 LIN slave autobaud detection"
+	depends on TRICORE_LIN1_SLAVE
+	default y
+	---help---
+		Measure the sync byte of every header and follow the master's
+		bit rate.  TRICORE_LIN1_BAUD is the nominal rate: a master more
+		than about 14 percent away from it is rejected and reported as
+		a LIN_ERR_RX_SYNC error frame.  When disabled, the slave runs
+		at the fixed TRICORE_LIN1_BAUD rate.
+
+config TRICORE_LIN3
+	bool "LIN on ASCLIN3"
+	default n
+
+config TRICORE_LIN3_BAUD
+	int "ASCLIN3 LIN bit rate (bps)"
+	depends on TRICORE_LIN3
+	default 19200
+
+config TRICORE_LIN3_SLAVE
+	bool "ASCLIN3 LIN slave (responder)"
+	depends on TRICORE_LIN3
+	default n
+	select TRICORE_LIN_SLAVE
+	---help---
+		Run ASCLIN3 as a LIN slave.  A write stores the response for
+		the frame ID: data frames are sent when the header is seen,
+		an RTR frame declares a response to receive with that length,
+		and a zero length frame drops the ID.
+
+config TRICORE_LIN3_AUTOBAUD
+	bool "ASCLIN3 LIN slave autobaud detection"
+	depends on TRICORE_LIN3_SLAVE
+	default y
+	---help---
+		Measure the sync byte of every header and follow the master's
+		bit rate.  TRICORE_LIN3_BAUD is the nominal rate: a master more
+		than about 14 percent away from it is rejected and reported as
+		a LIN_ERR_RX_SYNC error frame.  When disabled, the slave runs
+		at the fixed TRICORE_LIN3_BAUD rate.
+
 config TRICORE_LIN4
 	bool "LIN on ASCLIN4"
 	default n
@@ -256,6 +347,28 @@ config TRICORE_LIN4_BAUD
 	int "ASCLIN4 LIN bit rate (bps)"
 	depends on TRICORE_LIN4
 	default 19200
+
+config TRICORE_LIN4_SLAVE
+	bool "ASCLIN4 LIN slave (responder)"
+	depends on TRICORE_LIN4
+	default n
+	select TRICORE_LIN_SLAVE
+	---help---
+		Run ASCLIN4 as a LIN slave.  A write stores the response for
+		the frame ID: data frames are sent when the header is seen,
+		an RTR frame declares a response to receive with that length,
+		and a zero length frame drops the ID.
+
+config TRICORE_LIN4_AUTOBAUD
+	bool "ASCLIN4 LIN slave autobaud detection"
+	depends on TRICORE_LIN4_SLAVE
+	default y
+	---help---
+		Measure the sync byte of every header and follow the master's
+		bit rate.  TRICORE_LIN4_BAUD is the nominal rate: a master more
+		than about 14 percent away from it is rejected and reported as
+		a LIN_ERR_RX_SYNC error frame.  When disabled, the slave runs
+		at the fixed TRICORE_LIN4_BAUD rate.
 
 endif # TRICORE_LIN_SOCKET
 

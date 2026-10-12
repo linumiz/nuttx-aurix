@@ -155,6 +155,18 @@
 
 #define ASCLIN_BRG_VAL(num, den)     ((((num) & 0xfff) << 16) | ((den) & 0xfff))
 
+#define ASCLIN_BRD_LOWERLIMIT_SHIFT  0
+#define ASCLIN_BRD_LOWERLIMIT_MASK   GENMASK(7, 0)
+#define ASCLIN_BRD_UPPERLIMIT_SHIFT  8
+#define ASCLIN_BRD_UPPERLIMIT_MASK   GENMASK(15, 8)
+#define ASCLIN_BRD_LIMIT_DROP        4
+
+#define ASCLIN_BRD_VAL(lower, upper)                                       \
+  (((((lower) >> ASCLIN_BRD_LIMIT_DROP) << ASCLIN_BRD_LOWERLIMIT_SHIFT) &  \
+    ASCLIN_BRD_LOWERLIMIT_MASK) |                                          \
+   ((((upper) >> ASCLIN_BRD_LIMIT_DROP) << ASCLIN_BRD_UPPERLIMIT_SHIFT) &  \
+    ASCLIN_BRD_UPPERLIMIT_MASK))
+
 #define ASCLIN_FLAGS_TH             BIT(0)
 #define ASCLIN_FLAGS_TR             BIT(1)
 #define ASCLIN_FLAGS_RH             BIT(2)
@@ -162,6 +174,7 @@
 #define ASCLIN_FLAGS_FED            BIT(5)
 #define ASCLIN_FLAGS_RED            BIT(6)
 #define ASCLIN_FLAGS_TFE            BIT(10)
+#define ASCLIN_FLAGS_TWRQ           BIT(13)
 #define ASCLIN_FLAGS_PE             BIT(16)
 #define ASCLIN_FLAGS_TC             BIT(17)
 #define ASCLIN_FLAGS_FE             BIT(18)

@@ -35,6 +35,7 @@
 #include <debug.h>
 
 #include <nuttx/arch.h>
+#include <nuttx/clock.h>
 #include <nuttx/irq.h>
 #include <nuttx/wqueue.h>
 #include <nuttx/can.h>
@@ -66,9 +67,17 @@
 #define TRICORE_LIN_SAMPLEPOINT     8u
 #define TRICORE_LIN_BRG_MAX         4095
 #define TRICORE_LIN_BRG_STEPS_MAX   16u
+#define TRICORE_LIN_PRESCALER_MAX   4096u
+#define TRICORE_LIN_SYNC_BITS       8u
+#define TRICORE_LIN_PERCENT         100u
+#define TRICORE_LIN_BRD_LOWER_PCT   88u
+#define TRICORE_LIN_BRD_UPPER_PCT   116u
+#define TRICORE_LIN_ABD_NUMERATOR                                        \
+  (TRICORE_LIN_SYNC_BITS * TRICORE_LIN_OVERSAMPLING)
 #define TRICORE_LIN_IDLE_DELAY      2u
 #define TRICORE_LIN_LEAD_DELAY      1u
 #define TRICORE_LIN_BREAK_BITS      13u
+#define TRICORE_LIN_SLAVE_BREAK_BITS 11u
 #define TRICORE_LIN_HEADER_TIMEOUT  0xffu
 #define TRICORE_LIN_FRAME_TIMEOUT   0xffu
 
@@ -91,7 +100,7 @@
 #define TRICORE_LIN_FLAGS_ERR                                            \
   (ASCLIN_FLAGS_LP | ASCLIN_FLAGS_LC | ASCLIN_FLAGS_CE |                 \
    ASCLIN_FLAGS_FE | ASCLIN_FLAGS_HT | ASCLIN_FLAGS_RT |                 \
-   ASCLIN_FLAGS_RFO | ASCLIN_FLAGS_TFO)
+   ASCLIN_FLAGS_RFO | ASCLIN_FLAGS_TFO | ASCLIN_FLAGS_LA)
 
 #define TRICORE_LIN_EN_ERR                                               \
   (ASCLIN_FLAGSENABLE_LPE | ASCLIN_FLAGSENABLE_LCE |                     \
@@ -107,9 +116,91 @@
 #define TRICORE_LIN_EN_RX                                                \
   (TRICORE_LIN_EN_ERR | ASCLIN_FLAGSENABLE_THE | ASCLIN_FLAGSENABLE_RRE)
 
+#define TRICORE_LIN_EN_SLAVE_ERR                                         \
+  ((TRICORE_LIN_EN_ERR & ~ASCLIN_FLAGSENABLE_HTE) | ASCLIN_FLAGSENABLE_LAE)
+
+#define TRICORE_LIN_EN_SLAVE_IDLE                                        \
+  (TRICORE_LIN_EN_SLAVE_ERR | ASCLIN_FLAGSENABLE_RHE)
+
+#define TRICORE_LIN_EN_SLAVE_TX                                          \
+  (TRICORE_LIN_EN_SLAVE_ERR | ASCLIN_FLAGSENABLE_TRE)
+
+#define TRICORE_LIN_EN_SLAVE_RX                                          \
+  (TRICORE_LIN_EN_SLAVE_ERR | ASCLIN_FLAGSENABLE_RRE)
+
+#define TRICORE_LIN_LINCON_MASTER   (ASCLIN_LINCON_CSEN | ASCLIN_LINCON_MS)
+#define TRICORE_LIN_LINCON_SLAVE    ASCLIN_LINCON_CSEN
+
+#define TRICORE_LIN_ID_COUNT        (TRICORE_LIN_ID_MASK + 1)
+#define TRICORE_LIN_BYTE_MASK       0xffu
+
+#define TRICORE_LIN_ENTRY_NONE      0u
+#define TRICORE_LIN_ENTRY_TX        1u
+#define TRICORE_LIN_ENTRY_RX        2u
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+#  define TRICORE_LIN_BUS_IDLE_MS   CONFIG_TRICORE_LIN_BUS_IDLE_MS
+#  define TRICORE_LIN_WAKEUP_CHAR   0x80u
+#  define TRICORE_LIN_WAKEUP_DONE_MS 1u
+#  define TRICORE_LIN_EVT_DLC       CAN_ERR_DLC
+#endif
+
+#ifdef CONFIG_TRICORE_LIN0_AUTOBAUD
+#  define TRICORE_LIN0_AUTOBAUD     true
+#else
+#  define TRICORE_LIN0_AUTOBAUD     false
+#endif
+
+#ifdef CONFIG_TRICORE_LIN1_AUTOBAUD
+#  define TRICORE_LIN1_AUTOBAUD     true
+#else
+#  define TRICORE_LIN1_AUTOBAUD     false
+#endif
+
+#ifdef CONFIG_TRICORE_LIN3_AUTOBAUD
+#  define TRICORE_LIN3_AUTOBAUD     true
+#else
+#  define TRICORE_LIN3_AUTOBAUD     false
+#endif
+
+#ifdef CONFIG_TRICORE_LIN4_AUTOBAUD
+#  define TRICORE_LIN4_AUTOBAUD     true
+#else
+#  define TRICORE_LIN4_AUTOBAUD     false
+#endif
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+#  define TRICORE_LIN_IS_SLAVE(p)   ((p)->slv != NULL)
+#  define TRICORE_LIN_IS_ABD(p)     ((p)->autobaud)
+#  define TRICORE_LIN_SLV_INIT(n)                                        \
+  .slv       = TRICORE_LIN##n##_SLV,                                     \
+  .autobaud  = TRICORE_LIN##n##_AUTOBAUD,
+#else
+#  define TRICORE_LIN_IS_SLAVE(p)   false
+#  define TRICORE_LIN_IS_ABD(p)     false
+#  define TRICORE_LIN_SLV_INIT(n)
+#endif
+
 /****************************************************************************
  * Private Types
  ****************************************************************************/
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+struct tricore_lin_entry_s
+{
+  uint8_t mode;
+  uint8_t dlc;
+  bool    ext;
+  uint8_t data[CAN_MAX_DLEN];
+};
+
+struct tricore_lin_slave_s
+{
+  struct work_s work;
+  struct can_frame frame;
+  struct tricore_lin_entry_s cache[TRICORE_LIN_ID_COUNT];
+};
+#endif
 
 struct tricore_lin_s
 {
@@ -127,17 +218,28 @@ struct tricore_lin_s
   bool     bifup;
   bool     txbusy;
   bool     lin_ho;
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+  bool     autobaud;
+#endif
 
   struct net_driver_s dev;
 
   struct work_s irqwork;
   struct work_s errwork;
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  struct work_s idlework;
+  struct work_s evtwork;
+#endif
 
   struct can_frame *txdesc;
   struct can_frame *rxdesc;
 
   uint8_t tx_pool[sizeof(struct can_frame)];
   uint8_t rx_pool[sizeof(struct can_frame)];
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+  struct tricore_lin_slave_s *slv;
+#endif
 };
 
 /****************************************************************************
@@ -149,6 +251,7 @@ static void tricore_lin_putreg(struct tricore_lin_s *priv, int offset,
                                uint32_t value);
 static int  tricore_lin_setclk(struct tricore_lin_s *priv, uint32_t clksel);
 static void tricore_lin_setbaud(struct tricore_lin_s *priv);
+static int  tricore_lin_setautobaud(struct tricore_lin_s *priv);
 static int  tricore_lin_setup(struct tricore_lin_s *priv);
 static void tricore_lin_shutdown(struct tricore_lin_s *priv);
 
@@ -158,6 +261,24 @@ static void tricore_lin_txdone_work(void *arg);
 static void tricore_lin_rxdone_work(void *arg);
 #ifdef CONFIG_NET_CAN_ERRORS
 static void tricore_lin_err_work(void *arg);
+#endif
+static void tricore_lin_slave_idle(struct tricore_lin_s *priv);
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+static void tricore_lin_slave_store(struct tricore_lin_s *priv,
+                                    struct can_frame *frame);
+static void tricore_lin_slave_header(struct tricore_lin_s *priv);
+static void tricore_lin_slave_done(struct tricore_lin_s *priv,
+                                   uint32_t pending);
+static void tricore_lin_slave_work(void *arg);
+#endif
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+static void tricore_lin_evt_input(struct tricore_lin_s *priv, uint8_t evt);
+static void tricore_lin_idle_rearm(struct tricore_lin_s *priv);
+static void tricore_lin_idle_work(void *arg);
+static void tricore_lin_fed_work(void *arg);
+static int  tricore_lin_wakeup(struct tricore_lin_s *priv,
+                               struct can_frame *frame);
+static void tricore_lin_wakedone_work(void *arg);
 #endif
 static int  tricore_lin_interrupt(int irq, void *context, void *arg);
 
@@ -169,6 +290,34 @@ static int  tricore_lin_txavail(struct net_driver_s *dev);
  * Private Data
  ****************************************************************************/
 
+#ifdef CONFIG_TRICORE_LIN0_SLAVE
+static struct tricore_lin_slave_s g_lin0_slave;
+#  define TRICORE_LIN0_SLV          (&g_lin0_slave)
+#else
+#  define TRICORE_LIN0_SLV          NULL
+#endif
+
+#ifdef CONFIG_TRICORE_LIN1_SLAVE
+static struct tricore_lin_slave_s g_lin1_slave;
+#  define TRICORE_LIN1_SLV          (&g_lin1_slave)
+#else
+#  define TRICORE_LIN1_SLV          NULL
+#endif
+
+#ifdef CONFIG_TRICORE_LIN3_SLAVE
+static struct tricore_lin_slave_s g_lin3_slave;
+#  define TRICORE_LIN3_SLV          (&g_lin3_slave)
+#else
+#  define TRICORE_LIN3_SLV          NULL
+#endif
+
+#ifdef CONFIG_TRICORE_LIN4_SLAVE
+static struct tricore_lin_slave_s g_lin4_slave;
+#  define TRICORE_LIN4_SLV          (&g_lin4_slave)
+#else
+#  define TRICORE_LIN4_SLV          NULL
+#endif
+
 #define TRICORE_LIN_INSTANCE(n)                                          \
   {                                                                      \
     .port      = (n),                                                    \
@@ -177,6 +326,7 @@ static int  tricore_lin_txavail(struct net_driver_s *dev);
     .rxirq     = TRICORE_ASCLIN_RXIRQ(n),                                \
     .txirq     = TRICORE_ASCLIN_TXIRQ(n),                                \
     .erirq     = TRICORE_ASCLIN_ERIRQ(n),                                \
+    TRICORE_LIN_SLV_INIT(n)                                              \
     .dev       =                                                         \
       {                                                                  \
         .d_ifname  = "lin%d",                                            \
@@ -193,6 +343,9 @@ static struct tricore_lin_s g_linpriv[] =
 #endif
 #ifdef CONFIG_TRICORE_LIN1
   TRICORE_LIN_INSTANCE(1),
+#endif
+#ifdef CONFIG_TRICORE_LIN3
+  TRICORE_LIN_INSTANCE(3),
 #endif
 #ifdef CONFIG_TRICORE_LIN4
   TRICORE_LIN_INSTANCE(4),
@@ -289,6 +442,54 @@ static void tricore_lin_setbaud(struct tricore_lin_s *priv)
                      ASCLIN_BRG_VAL(numerator, denominator));
 }
 
+static int tricore_lin_setautobaud(struct tricore_lin_s *priv)
+{
+  uint32_t presc;
+  uint32_t nominal;
+  uint32_t denmax;
+  uint32_t regval;
+
+  if (priv == NULL || priv->baud == 0)
+    {
+      return -EINVAL;
+    }
+
+  denmax = (TRICORE_LIN_BRG_MAX * TRICORE_LIN_PERCENT) /
+           TRICORE_LIN_BRD_UPPER_PCT;
+  presc = howmany(TRICORE_LIN_SYNC_BITS *
+                  (CONFIG_TRICORE_ASCLINF_FREQUENCY / priv->baud), denmax);
+  if (presc == 0 || presc > TRICORE_LIN_PRESCALER_MAX)
+    {
+      return -EINVAL;
+    }
+
+  nominal = (TRICORE_LIN_SYNC_BITS *
+             (CONFIG_TRICORE_ASCLINF_FREQUENCY / presc)) / priv->baud;
+  if (nominal < TRICORE_LIN_ABD_NUMERATOR)
+    {
+      return -EINVAL;
+    }
+
+  regval = ((presc - 1u) << ASCLIN_BITCON_PRESCALER_SHIFT) &
+           ASCLIN_BITCON_PRESCALER_MASK;
+  regval |= ((TRICORE_LIN_OVERSAMPLING - 1u)
+             << ASCLIN_BITCON_OVERSAMPLING_SHIFT)
+            & ASCLIN_BITCON_OVERSAMPLING_MASK;
+  regval |= (TRICORE_LIN_SAMPLEPOINT << ASCLIN_BITCON_SAMPLEPOINT_SHIFT)
+            & ASCLIN_BITCON_SAMPLEPOINT_MASK;
+  tricore_lin_putreg(priv, ASCLIN_BITCON_OFFSET, regval);
+
+  tricore_lin_putreg(priv, ASCLIN_BRG_OFFSET,
+                     ASCLIN_BRG_VAL(TRICORE_LIN_ABD_NUMERATOR, nominal));
+  tricore_lin_putreg(priv, ASCLIN_BRD_OFFSET,
+                     ASCLIN_BRD_VAL((nominal * TRICORE_LIN_BRD_LOWER_PCT) /
+                                    TRICORE_LIN_PERCENT,
+                                    (nominal * TRICORE_LIN_BRD_UPPER_PCT) /
+                                    TRICORE_LIN_PERCENT));
+
+  return OK;
+}
+
 static int tricore_lin_setup(struct tricore_lin_s *priv)
 {
   uint32_t timeout = TRICORE_LIN_CLK_TIMEOUT;
@@ -336,16 +537,30 @@ static int tricore_lin_setup(struct tricore_lin_s *priv)
 
   tricore_lin_putreg(priv, ASCLIN_FRAMECON_OFFSET, 0);
 
-  regval = ((TRICORE_LIN_PRESCALER - 1u) << ASCLIN_BITCON_PRESCALER_SHIFT)
-           & ASCLIN_BITCON_PRESCALER_MASK;
-  regval |= ((TRICORE_LIN_OVERSAMPLING - 1u)
-             << ASCLIN_BITCON_OVERSAMPLING_SHIFT)
-            & ASCLIN_BITCON_OVERSAMPLING_MASK;
-  regval |= (TRICORE_LIN_SAMPLEPOINT << ASCLIN_BITCON_SAMPLEPOINT_SHIFT)
-            & ASCLIN_BITCON_SAMPLEPOINT_MASK;
-  tricore_lin_putreg(priv, ASCLIN_BITCON_OFFSET, regval);
+  if (TRICORE_LIN_IS_ABD(priv))
+    {
+      ret = tricore_lin_setautobaud(priv);
+      if (ret < 0)
+        {
+          nerr("ERROR: LIN%d autobaud timing: %d\n", priv->port, ret);
 
-  tricore_lin_setbaud(priv);
+          return ret;
+        }
+    }
+  else
+    {
+      regval = ((TRICORE_LIN_PRESCALER - 1u) <<
+                ASCLIN_BITCON_PRESCALER_SHIFT) &
+               ASCLIN_BITCON_PRESCALER_MASK;
+      regval |= ((TRICORE_LIN_OVERSAMPLING - 1u)
+                 << ASCLIN_BITCON_OVERSAMPLING_SHIFT)
+                & ASCLIN_BITCON_OVERSAMPLING_MASK;
+      regval |= (TRICORE_LIN_SAMPLEPOINT << ASCLIN_BITCON_SAMPLEPOINT_SHIFT)
+                & ASCLIN_BITCON_SAMPLEPOINT_MASK;
+      tricore_lin_putreg(priv, ASCLIN_BITCON_OFFSET, regval);
+
+      tricore_lin_setbaud(priv);
+    }
 
   regval = (uint32_t)priv->alti & ASCLIN_IOCR_ALTI_MASK;
   tricore_lin_putreg(priv, ASCLIN_IOCR_OFFSET, regval);
@@ -355,11 +570,16 @@ static int tricore_lin_setup(struct tricore_lin_s *priv)
   tricore_lin_putreg(priv, ASCLIN_DATCON_OFFSET,
                      ASCLIN_DATCON_RESPONSE(TRICORE_LIN_FRAME_TIMEOUT));
 
-  tricore_lin_putreg(priv, ASCLIN_LINCON_OFFSET,
-                     ASCLIN_LINCON_CSEN | ASCLIN_LINCON_MS);
+  regval = TRICORE_LIN_IS_SLAVE(priv) ? TRICORE_LIN_LINCON_SLAVE :
+                                        TRICORE_LIN_LINCON_MASTER;
+  regval |= TRICORE_LIN_IS_ABD(priv) ? ASCLIN_LINCON_ABD : 0;
+  tricore_lin_putreg(priv, ASCLIN_LINCON_OFFSET, regval);
 
   tricore_lin_putreg(priv, ASCLIN_LINBTIMER_OFFSET,
-                     TRICORE_LIN_BREAK_BITS & ASCLIN_LINBTIMER_BREAK_MASK);
+                     (TRICORE_LIN_IS_SLAVE(priv) ?
+                      TRICORE_LIN_SLAVE_BREAK_BITS :
+                      TRICORE_LIN_BREAK_BITS) &
+                     ASCLIN_LINBTIMER_BREAK_MASK);
 
   tricore_lin_putreg(priv, ASCLIN_LINHTIMER_OFFSET,
                      TRICORE_LIN_HEADER_TIMEOUT &
@@ -487,6 +707,30 @@ static int tricore_lin_txpoll(struct net_driver_s *dev)
     }
 
   priv = (struct tricore_lin_s *)dev->d_private;
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  if (priv->dev.d_len > 0 &&
+      (((struct can_frame *)priv->dev.d_buf)->can_id & LIN_EVT_FLAG) != 0)
+    {
+      tricore_lin_wakeup(priv, (struct can_frame *)priv->dev.d_buf);
+
+      return -EBUSY;
+    }
+#endif
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+  if (TRICORE_LIN_IS_SLAVE(priv))
+    {
+      if (priv->dev.d_len > 0)
+        {
+          tricore_lin_slave_store(priv,
+                                  (struct can_frame *)priv->dev.d_buf);
+          priv->dev.d_len = 0;
+        }
+
+      return 0;
+    }
+#endif
 
   if (priv->dev.d_len > 0)
     {
@@ -620,6 +864,12 @@ static void tricore_lin_err_work(void *arg)
       frame->data[2] |= LIN_ERR_RX_PID_PARITY;
     }
 
+  if ((sr & ASCLIN_FLAGS_LA) != 0)
+    {
+      frame->data[0] |= LIN_ERR_RX;
+      frame->data[2] |= LIN_ERR_RX_SYNC;
+    }
+
   if ((sr & ASCLIN_FLAGS_CE) != 0)
     {
       frame->data[3] |= LIN_ERR_BUS_DATA;
@@ -650,11 +900,349 @@ static void tricore_lin_err_work(void *arg)
 }
 #endif
 
+static void tricore_lin_slave_idle(struct tricore_lin_s *priv)
+{
+  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET, 0);
+  tricore_lin_putreg(priv, ASCLIN_DATCON_OFFSET,
+                     ASCLIN_DATCON_RESPONSE(TRICORE_LIN_FRAME_TIMEOUT) |
+                     ASCLIN_DATCON_HO);
+  tricore_lin_putreg(priv, ASCLIN_TXFIFOCON_OFFSET,
+                     TRICORE_LIN_TXFIFO_IDLE | ASCLIN_TXFIFOCON_FLUSH);
+  tricore_lin_putreg(priv, ASCLIN_RXFIFOCON_OFFSET,
+                     TRICORE_LIN_RXFIFO_IDLE | ASCLIN_RXFIFOCON_FLUSH);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET,
+                     ASCLIN_FLAGSCLEAR_ALL);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                     TRICORE_LIN_EN_SLAVE_IDLE & ~priv->stuck);
+}
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+static void tricore_lin_slave_store(struct tricore_lin_s *priv,
+                                    struct can_frame *frame)
+{
+  struct tricore_lin_entry_s *entry;
+  irqstate_t flags;
+
+  if (priv == NULL || priv->slv == NULL || frame == NULL ||
+      frame->can_dlc > CAN_MAX_DLEN)
+    {
+      return;
+    }
+
+  entry = &priv->slv->cache[frame->can_id & TRICORE_LIN_ID_MASK];
+
+  flags = enter_critical_section();
+
+  entry->dlc = frame->can_dlc;
+  entry->ext = (frame->can_id & LIN_CHECKSUM_EXTENDED) != 0;
+
+  if (frame->can_dlc == 0)
+    {
+      entry->mode = TRICORE_LIN_ENTRY_NONE;
+    }
+  else if ((frame->can_id & CAN_RTR_FLAG) != 0)
+    {
+      entry->mode = TRICORE_LIN_ENTRY_RX;
+    }
+  else
+    {
+      entry->mode = TRICORE_LIN_ENTRY_TX;
+      memcpy(entry->data, frame->data, frame->can_dlc);
+    }
+
+  leave_critical_section(flags);
+}
+
+static void tricore_lin_slave_header(struct tricore_lin_s *priv)
+{
+  struct tricore_lin_entry_s *entry;
+  uint32_t datcon;
+  uint32_t fill;
+  uint8_t i;
+
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_RHC);
+
+  fill = ASCLIN_RX_FILL(tricore_lin_getreg(priv, ASCLIN_RXFIFOCON_OFFSET));
+  if (fill == 0)
+    {
+      tricore_lin_slave_idle(priv);
+
+      return;
+    }
+
+  priv->lin_id = tricore_lin_getreg(priv, ASCLIN_RXDATA_OFFSET) &
+                 TRICORE_LIN_ID_MASK;
+  entry = &priv->slv->cache[priv->lin_id];
+
+  if (entry->mode == TRICORE_LIN_ENTRY_NONE)
+    {
+      tricore_lin_slave_idle(priv);
+
+      return;
+    }
+
+  priv->lin_dlc = entry->dlc;
+
+  datcon = ASCLIN_DATCON_RESPONSE(TRICORE_LIN_FRAME_TIMEOUT) |
+           ASCLIN_DATCON_DATLEN(priv->lin_dlc);
+
+  if (entry->ext)
+    {
+      datcon |= ASCLIN_DATCON_CSM;
+    }
+
+  if (entry->mode == TRICORE_LIN_ENTRY_RX)
+    {
+      tricore_lin_putreg(priv, ASCLIN_TXFIFOCON_OFFSET,
+                         TRICORE_LIN_TXFIFO_IDLE | ASCLIN_TXFIFOCON_FLUSH);
+      tricore_lin_putreg(priv, ASCLIN_RXFIFOCON_OFFSET,
+                         TRICORE_LIN_RXFIFO_ARM);
+      tricore_lin_putreg(priv, ASCLIN_DATCON_OFFSET, datcon);
+      tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET,
+                         ASCLIN_FLAGSCLEAR_ALL);
+      tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                         TRICORE_LIN_EN_SLAVE_RX & ~priv->stuck);
+
+      return;
+    }
+
+  tricore_lin_putreg(priv, ASCLIN_TXFIFOCON_OFFSET, TRICORE_LIN_TXFIFO_ARM);
+  tricore_lin_putreg(priv, ASCLIN_RXFIFOCON_OFFSET, TRICORE_LIN_RXFIFO_ARM);
+  tricore_lin_putreg(priv, ASCLIN_DATCON_OFFSET, datcon);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET,
+                     ASCLIN_FLAGSCLEAR_ALL);
+
+  for (i = 0; i < priv->lin_dlc; i++)
+    {
+      tricore_lin_putreg(priv, ASCLIN_TXDATA_OFFSET, entry->data[i]);
+      priv->slv->frame.data[i] = entry->data[i];
+    }
+
+  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                     TRICORE_LIN_EN_SLAVE_TX & ~priv->stuck);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSSET_OFFSET, ASCLIN_FLAGSSET_TRRQS);
+}
+
+static void tricore_lin_slave_done(struct tricore_lin_s *priv,
+                                   uint32_t pending)
+{
+  struct can_frame *frame = &priv->slv->frame;
+  uint32_t fill;
+  uint32_t i;
+
+  if ((pending & ASCLIN_FLAGS_RR) != 0)
+    {
+      fill = ASCLIN_RX_FILL(tricore_lin_getreg(priv,
+                                               ASCLIN_RXFIFOCON_OFFSET));
+      if (fill > priv->lin_dlc)
+        {
+          fill = priv->lin_dlc;
+        }
+
+      for (i = 0; i < fill; i++)
+        {
+          frame->data[i] = tricore_lin_getreg(priv, ASCLIN_RXDATA_OFFSET) &
+                           TRICORE_LIN_BYTE_MASK;
+        }
+
+      frame->can_id = priv->lin_id;
+      frame->can_dlc = fill;
+    }
+  else
+    {
+      frame->can_id = priv->lin_id | LIN_TCF_FLAG;
+      frame->can_dlc = priv->lin_dlc;
+    }
+
+  tricore_lin_slave_idle(priv);
+
+  work_queue(LINWORK, &priv->slv->work, tricore_lin_slave_work, priv, 0);
+}
+
+static void tricore_lin_slave_work(void *arg)
+{
+  struct tricore_lin_s *priv = (struct tricore_lin_s *)arg;
+  irqstate_t flags;
+
+  if (priv == NULL || priv->slv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+  memcpy(priv->rxdesc, &priv->slv->frame, sizeof(struct can_frame));
+  leave_critical_section(flags);
+
+  net_lock();
+
+  priv->dev.d_len = sizeof(struct can_frame);
+  priv->dev.d_buf = (uint8_t *)priv->rxdesc;
+
+  NETDEV_RXPACKETS(&priv->dev);
+  can_input(&priv->dev);
+
+  priv->dev.d_buf = (uint8_t *)priv->txdesc;
+
+  net_unlock();
+}
+#endif
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+static void tricore_lin_evt_input(struct tricore_lin_s *priv, uint8_t evt)
+{
+  struct can_frame *frame;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  frame = priv->rxdesc;
+
+  net_lock();
+
+  if (evt != LIN_EVT_UNSPEC)
+    {
+      memset(frame, 0, sizeof(struct can_frame));
+      frame->can_id = LIN_EVT_FLAG;
+      frame->can_dlc = TRICORE_LIN_EVT_DLC;
+      frame->data[0] = evt;
+
+      priv->dev.d_len = sizeof(struct can_frame);
+      priv->dev.d_buf = (uint8_t *)frame;
+      can_input(&priv->dev);
+    }
+
+  priv->dev.d_buf = (uint8_t *)priv->txdesc;
+  devif_poll(&priv->dev, tricore_lin_txpoll);
+
+  net_unlock();
+}
+
+static void tricore_lin_idle_rearm(struct tricore_lin_s *priv)
+{
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  work_queue(LINWORK, &priv->idlework, tricore_lin_idle_work, priv,
+             MSEC2TICK(TRICORE_LIN_BUS_IDLE_MS));
+}
+
+static void tricore_lin_idle_work(void *arg)
+{
+  struct tricore_lin_s *priv = (struct tricore_lin_s *)arg;
+  irqstate_t flags;
+  uint32_t enable;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+
+  if (!priv->bifup || priv->txbusy)
+    {
+      leave_critical_section(flags);
+
+      return;
+    }
+
+  enable = tricore_lin_getreg(priv, ASCLIN_FLAGSENABLE_OFFSET);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_FEDC);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                     enable | ASCLIN_FLAGSENABLE_FEDE);
+
+  leave_critical_section(flags);
+
+  tricore_lin_evt_input(priv, LIN_EVT_SLEEP_IDLE);
+}
+
+static void tricore_lin_fed_work(void *arg)
+{
+  tricore_lin_evt_input((struct tricore_lin_s *)arg, LIN_EVT_WAKEUP_PASSIVE);
+}
+
+static int tricore_lin_wakeup(struct tricore_lin_s *priv,
+                              struct can_frame *frame)
+{
+  if (priv == NULL || frame == NULL)
+    {
+      return -EINVAL;
+    }
+
+  if ((frame->data[0] & LIN_EVT_WAKEUP) == 0)
+    {
+      return -EINVAL;
+    }
+
+  if (priv->txbusy)
+    {
+      return -EBUSY;
+    }
+
+  priv->txbusy = true;
+
+  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET, 0);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_ALL);
+  tricore_lin_putreg(priv, ASCLIN_TXFIFOCON_OFFSET, TRICORE_LIN_TXFIFO_ARM);
+  tricore_lin_putreg(priv, ASCLIN_TXDATA_OFFSET, TRICORE_LIN_WAKEUP_CHAR);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSSET_OFFSET, ASCLIN_FLAGSSET_TWRQS);
+
+  work_queue(LINWORK, &priv->evtwork, tricore_lin_wakedone_work, priv,
+             MSEC2TICK(TRICORE_LIN_WAKEUP_DONE_MS));
+
+  return OK;
+}
+
+static void tricore_lin_wakedone_work(void *arg)
+{
+  struct tricore_lin_s *priv = (struct tricore_lin_s *)arg;
+  uint32_t flags;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = tricore_lin_getreg(priv, ASCLIN_FLAGS_OFFSET);
+  tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_ALL);
+
+  if (TRICORE_LIN_IS_SLAVE(priv))
+    {
+      tricore_lin_slave_idle(priv);
+    }
+  else
+    {
+      tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                         TRICORE_LIN_EN_IDLE & ~priv->stuck);
+    }
+
+  priv->txbusy = false;
+  tricore_lin_idle_rearm(priv);
+
+  if ((flags & ASCLIN_FLAGS_TWRQ) != 0)
+    {
+      nerr("ERROR: LIN%d wake-up pulse not sent\n", priv->port);
+      tricore_lin_evt_input(priv, LIN_EVT_UNSPEC);
+
+      return;
+    }
+
+  tricore_lin_evt_input(priv, LIN_EVT_WAKEUP);
+}
+#endif
+
 static int tricore_lin_interrupt(int irq, void *context, void *arg)
 {
   struct tricore_lin_s *priv = (struct tricore_lin_s *)arg;
   uint32_t pending;
   uint32_t stuck;
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  uint32_t enable;
+#endif
 
   if (priv == NULL)
     {
@@ -663,6 +1251,24 @@ static int tricore_lin_interrupt(int irq, void *context, void *arg)
 
   pending = tricore_lin_getreg(priv, ASCLIN_FLAGS_OFFSET) &
             tricore_lin_getreg(priv, ASCLIN_FLAGSENABLE_OFFSET);
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  if ((pending & ASCLIN_FLAGS_FED) != 0)
+    {
+      tricore_lin_putreg(priv, ASCLIN_FLAGSCLEAR_OFFSET,
+                         ASCLIN_FLAGSCLEAR_FEDC);
+      enable = tricore_lin_getreg(priv, ASCLIN_FLAGSENABLE_OFFSET);
+      tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                         enable & ~ASCLIN_FLAGSENABLE_FEDE);
+      work_queue(LINWORK, &priv->evtwork, tricore_lin_fed_work, priv, 0);
+      pending &= ~ASCLIN_FLAGS_FED;
+    }
+
+  if (pending != 0)
+    {
+      tricore_lin_idle_rearm(priv);
+    }
+#endif
 
   if ((pending & TRICORE_LIN_FLAGS_ERR) != 0)
     {
@@ -675,8 +1281,16 @@ static int tricore_lin_interrupt(int irq, void *context, void *arg)
               TRICORE_LIN_FLAGS_ERR;
       priv->stuck |= stuck;
 
-      tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
-                         TRICORE_LIN_EN_IDLE & ~priv->stuck);
+      if (TRICORE_LIN_IS_SLAVE(priv))
+        {
+          tricore_lin_slave_idle(priv);
+        }
+      else
+        {
+          tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                             TRICORE_LIN_EN_IDLE & ~priv->stuck);
+        }
+
       priv->txbusy = false;
 
 #ifdef CONFIG_NET_CAN_ERRORS
@@ -687,6 +1301,22 @@ static int tricore_lin_interrupt(int irq, void *context, void *arg)
 
       return OK;
     }
+
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+  if (TRICORE_LIN_IS_SLAVE(priv))
+    {
+      if ((pending & ASCLIN_FLAGS_RH) != 0)
+        {
+          tricore_lin_slave_header(priv);
+        }
+      else if ((pending & (ASCLIN_FLAGS_TR | ASCLIN_FLAGS_RR)) != 0)
+        {
+          tricore_lin_slave_done(priv, pending);
+        }
+
+      return OK;
+    }
+#endif
 
   if ((pending & ASCLIN_FLAGS_TR) != 0)
     {
@@ -763,6 +1393,13 @@ static int tricore_lin_ifup(struct net_driver_s *dev)
   priv->txbusy = false;
   priv->stuck = 0;
 
+#ifdef CONFIG_TRICORE_LIN_SLAVE
+  if (TRICORE_LIN_IS_SLAVE(priv))
+    {
+      memset(priv->slv->cache, 0, sizeof(priv->slv->cache));
+    }
+#endif
+
   ret = irq_attach(priv->rxirq, tricore_lin_interrupt, priv);
   if (ret < 0)
     {
@@ -788,10 +1425,21 @@ static int tricore_lin_ifup(struct net_driver_s *dev)
   up_enable_irq(priv->txirq);
   up_enable_irq(priv->erirq);
 
-  tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
-                     TRICORE_LIN_EN_IDLE & ~priv->stuck);
+  if (TRICORE_LIN_IS_SLAVE(priv))
+    {
+      tricore_lin_slave_idle(priv);
+    }
+  else
+    {
+      tricore_lin_putreg(priv, ASCLIN_FLAGSENABLE_OFFSET,
+                         TRICORE_LIN_EN_IDLE & ~priv->stuck);
+    }
 
   priv->bifup = true;
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  tricore_lin_idle_rearm(priv);
+#endif
 
   ninfo("LIN%d up, irq rx=%d tx=%d er=%d\n", priv->port,
         priv->rxirq, priv->txirq, priv->erirq);
@@ -815,6 +1463,11 @@ static int tricore_lin_ifdown(struct net_driver_s *dev)
     }
 
   priv = (struct tricore_lin_s *)dev->d_private;
+
+#ifdef CONFIG_TRICORE_LIN_WAKEUP
+  work_cancel(LINWORK, &priv->idlework);
+  work_cancel(LINWORK, &priv->evtwork);
+#endif
 
   up_disable_irq(priv->rxirq);
   up_disable_irq(priv->txirq);
