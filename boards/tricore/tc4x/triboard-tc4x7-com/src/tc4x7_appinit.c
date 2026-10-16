@@ -62,7 +62,7 @@ int aurix_smu_register(const char *path,
 #  include <nuttx/leds/userled.h>
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
 int tc4x7_qspi_bringup(void);
 #endif
 
@@ -445,7 +445,7 @@ void board_late_initialize(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
   ret = tc4x7_qspi_bringup();
   if (ret < 0)
     {

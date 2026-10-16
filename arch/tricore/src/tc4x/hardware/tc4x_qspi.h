@@ -119,6 +119,15 @@
 
 #define TC4X_QSPI_RST_STAT_KRST         BIT(0)
 
+/* PROTE -- Register Access Protection
+ * STATE is written only together with SWEN.
+ */
+
+#define TC4X_QSPI_PROT_STATE_MASK       GENMASK(2, 0)
+#define TC4X_QSPI_PROT_STATE_CONFIG     1u
+#define TC4X_QSPI_PROT_STATE_RUN        4u
+#define TC4X_QSPI_PROT_SWEN             BIT(3)
+
 /* PISEL -- Port Input Select Register
  * Offset 0x104, Kernel Reset value: 0x00000000
  */
@@ -128,6 +137,22 @@
 #define TC4X_QSPI_PISEL_MRIS(v) \
         (((uint32_t)(v) << TC4X_QSPI_PISEL_MRIS_SHIFT) & \
          TC4X_QSPI_PISEL_MRIS_MASK)
+#define TC4X_QSPI_PISEL_SRIS_SHIFT      4
+#define TC4X_QSPI_PISEL_SRIS_MASK       GENMASK(6, 4)
+#define TC4X_QSPI_PISEL_SRIS(v) \
+        (((uint32_t)(v) << TC4X_QSPI_PISEL_SRIS_SHIFT) & \
+         TC4X_QSPI_PISEL_SRIS_MASK)
+#define TC4X_QSPI_PISEL_SCIS_SHIFT      8
+#define TC4X_QSPI_PISEL_SCIS_MASK       GENMASK(10, 8)
+#define TC4X_QSPI_PISEL_SCIS(v) \
+        (((uint32_t)(v) << TC4X_QSPI_PISEL_SCIS_SHIFT) & \
+         TC4X_QSPI_PISEL_SCIS_MASK)
+/* SLSIS: 0 = no slave select input, 1..7 = SLSIA..SLSIG */
+#define TC4X_QSPI_PISEL_SLSIS_SHIFT     12
+#define TC4X_QSPI_PISEL_SLSIS_MASK      GENMASK(14, 12)
+#define TC4X_QSPI_PISEL_SLSIS(v) \
+        (((uint32_t)(v) << TC4X_QSPI_PISEL_SLSIS_SHIFT) & \
+         TC4X_QSPI_PISEL_SLSIS_MASK)
 
 /* GLOBALCON -- Global Configuration Register
  * Offset 0x110, Kernel Reset value: 0x000F30FFH
@@ -156,6 +181,9 @@
 #define TC4X_QSPI_GLOBALCON_MS_MASK       GENMASK(26, 25)
 /* Master Transmit+Receive = MS[26:25] = 00b (documented TC4Dx encoding) */
 #define TC4X_QSPI_GLOBALCON_MS_MASTER     0u
+/* Slave Transmit+Receive = MS[26:25] = 10b */
+#define TC4X_QSPI_GLOBALCON_MS_SLAVE \
+        (2u << TC4X_QSPI_GLOBALCON_MS_SHIFT)
 #define TC4X_QSPI_GLOBALCON_AREN          BIT(27)  /* Auto reset enable    */
 #define TC4X_QSPI_GLOBALCON_HWTREN        BIT(28)  /* HW trigger enable    */
 #define TC4X_QSPI_GLOBALCON_CLKSEL        BIT(29)  /* 0=no clk, 1=fPER    */
@@ -164,6 +192,20 @@
 /* RESETS=01b: SM+TXFIFO+RXFIFO reset */
 #define TC4X_QSPI_GLOBALCON_RESETS_SM \
         (1u << TC4X_QSPI_GLOBALCON_RESETS_SHIFT)
+
+/* Error bits, common to STATUS.ERRORFLAGS, GLOBALCON1.ERRORENS and
+ * FLAGSCLEAR.ERRORCLEARS.
+ */
+
+#define TC4X_QSPI_ERR_PARITY              BIT(0)
+#define TC4X_QSPI_ERR_CONFIG              BIT(1)
+#define TC4X_QSPI_ERR_BAUD                BIT(2)   /* Slave: baud/spike    */
+#define TC4X_QSPI_ERR_TXFIFO_OVF          BIT(3)
+#define TC4X_QSPI_ERR_TXFIFO_UNF          BIT(4)   /* Slave only           */
+#define TC4X_QSPI_ERR_RXFIFO_OVF          BIT(5)
+#define TC4X_QSPI_ERR_RXFIFO_UNF          BIT(6)
+#define TC4X_QSPI_ERR_EXPECT              BIT(7)
+#define TC4X_QSPI_ERR_SLSI_MISPLACED      BIT(8)   /* Slave only           */
 
 /* GLOBALCON1 -- Global Configuration Register 1
  * Offset 0x114, Kernel Reset value: 0x001B0000H
@@ -185,6 +227,9 @@
 #define TC4X_QSPI_GLOBALCON1_PT1_MASK      GENMASK(24, 22)
 #define TC4X_QSPI_GLOBALCON1_PT2_SHIFT     25
 #define TC4X_QSPI_GLOBALCON1_PT2_MASK      GENMASK(27, 25)
+/* PT2=101b: in slave mode fires on SLSI deactivation */
+#define TC4X_QSPI_GLOBALCON1_PT2_EOF \
+        (5u << TC4X_QSPI_GLOBALCON1_PT2_SHIFT)
 #define TC4X_QSPI_GLOBALCON1_TXFM_SHIFT    28
 #define TC4X_QSPI_GLOBALCON1_TXFM_MASK     GENMASK(29, 28)
 #define TC4X_QSPI_GLOBALCON1_RXFM_SHIFT    30
@@ -315,12 +360,14 @@
 #define TC4X_QSPI_FLAGSCLEAR_USRC             BIT(15)
 
 /* TC4Dx QSPI SRC node indices: base 0x460, stride 0x14 per bus.
- * Index = byte_offset / 4.  TX=280+bus*5, RX=281+bus*5, ERR=282+bus*5.
+ * Index = byte_offset / 4.  TX=280+bus*5, RX=281+bus*5, ERR=282+bus*5,
+ * PT=283+bus*5.
  */
 
 #define TC4X_QSPI_SRC_TX_OFFSET  0x460u  /* SRC_QSPI0TX byte offset */
 #define TC4X_QSPI_SRC_RX_OFFSET  0x464u  /* SRC_QSPI0RX byte offset */
 #define TC4X_QSPI_SRC_ER_OFFSET  0x468u  /* SRC_QSPI0ERR byte offset */
+#define TC4X_QSPI_SRC_PT_OFFSET  0x46cu  /* SRC_QSPI0PT byte offset */
 #define TC4X_QSPI_SRC_STRIDE     0x14u   /* Byte stride per module (5 nodes) */
 
 #define TC4X_QSPI_SRC_TX_NODE(w) \
@@ -329,5 +376,7 @@
   (int)((TC4X_QSPI_SRC_RX_OFFSET + (unsigned)(w) * TC4X_QSPI_SRC_STRIDE) / 4u)
 #define TC4X_QSPI_SRC_ER_NODE(w) \
   (int)((TC4X_QSPI_SRC_ER_OFFSET + (unsigned)(w) * TC4X_QSPI_SRC_STRIDE) / 4u)
+#define TC4X_QSPI_SRC_PT_NODE(w) \
+  (int)((TC4X_QSPI_SRC_PT_OFFSET + (unsigned)(w) * TC4X_QSPI_SRC_STRIDE) / 4u)
 
 #endif /* __ARCH_TRICORE_SRC_TC4X_HARDWARE_TC4X_QSPI_H */

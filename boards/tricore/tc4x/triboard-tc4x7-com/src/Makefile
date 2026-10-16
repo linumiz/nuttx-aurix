@@ -47,7 +47,7 @@ ifeq ($(CONFIG_TC4X_XSPI),y)
 CSRCS += tc4x7_xspi.c
 endif
 
-ifeq ($(CONFIG_TC4X_QSPI),y)
+ifeq ($(CONFIG_TC4X_QSPI_MASTER),y)
 CSRCS += tc4x7_qspi.c
 endif
 

@@ -34,7 +34,7 @@ if(CONFIG_USERLED)
   list(APPEND SRCS tc487_userleds.c)
 endif()
 
-if(CONFIG_TC4X_QSPI)
+if(CONFIG_TC4X_QSPI_MASTER)
   list(APPEND SRCS tc487_qspi.c)
 endif()
 

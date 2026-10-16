@@ -37,11 +37,11 @@
 #  include <nuttx/leds/userled.h>
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
 #  include "tc4x_qspi.h"
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
 int tc487_qspi_bringup(void);
 #endif
 
@@ -107,7 +107,7 @@ int board_app_initialize(uintptr_t arg)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
   ret = tc487_qspi_bringup();
   if (ret < 0)
     {

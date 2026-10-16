@@ -39,7 +39,7 @@ if(CONFIG_USERLED)
   target_sources(board PRIVATE tc4d7_userleds.c)
 endif()
 
-if(CONFIG_TC4X_QSPI)
+if(CONFIG_TC4X_QSPI_MASTER)
   target_sources(board PRIVATE tc4d7_qspi.c)
 endif()
 

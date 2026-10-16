@@ -55,7 +55,7 @@ if(CONFIG_TC4X_XSPI)
   list(APPEND SRCS tc4x7_xspi.c)
 endif()
 
-if(CONFIG_TC4X_QSPI)
+if(CONFIG_TC4X_QSPI_MASTER)
   list(APPEND SRCS tc4x7_qspi.c)
 endif()
 

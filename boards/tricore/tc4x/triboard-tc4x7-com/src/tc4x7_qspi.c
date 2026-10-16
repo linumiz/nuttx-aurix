@@ -26,7 +26,7 @@
 
 #include <nuttx/config.h>
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
 
 #include <stdint.h>
 #include <inttypes.h>
@@ -64,7 +64,7 @@
  * Included Files
  ****************************************************************************/
 
-#ifdef CONFIG_TC4X_QSPI0
+#ifdef CONFIG_TC4X_QSPI0_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi0_pinmux
  *
@@ -99,9 +99,9 @@ static void tc4x7_qspi0_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(20, 8, GPIO_PERIPH, GPIO_ALT3)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI0 */
+#endif /* CONFIG_TC4X_QSPI0_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI1
+#ifdef CONFIG_TC4X_QSPI1_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi1_pinmux
  *
@@ -136,9 +136,9 @@ static void tc4x7_qspi1_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(10, 5, GPIO_PERIPH, GPIO_ALT4)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI1 */
+#endif /* CONFIG_TC4X_QSPI1_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI2
+#ifdef CONFIG_TC4X_QSPI2_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi2_pinmux
  *
@@ -173,9 +173,9 @@ static void tc4x7_qspi2_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(15, 2, GPIO_PERIPH, GPIO_ALT3)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI2 */
+#endif /* CONFIG_TC4X_QSPI2_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI3
+#ifdef CONFIG_TC4X_QSPI3_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi3_pinmux
  *
@@ -209,9 +209,9 @@ static void tc4x7_qspi3_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(2, 4, GPIO_PERIPH, GPIO_ALT3)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI3 */
+#endif /* CONFIG_TC4X_QSPI3_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI4
+#ifdef CONFIG_TC4X_QSPI4_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi4_pinmux
  *
@@ -251,9 +251,9 @@ static void tc4x7_qspi4_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(23, 1, GPIO_PERIPH, GPIO_ALT3)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI4 */
+#endif /* CONFIG_TC4X_QSPI4_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI5
+#ifdef CONFIG_TC4X_QSPI5_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi5_pinmux
  *
@@ -287,9 +287,9 @@ static void tc4x7_qspi5_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(22, 3, GPIO_PERIPH, GPIO_ALT2)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI5 */
+#endif /* CONFIG_TC4X_QSPI5_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI6
+#ifdef CONFIG_TC4X_QSPI6_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi6_pinmux
  *
@@ -316,9 +316,9 @@ static void tc4x7_qspi6_pinmux(void)
 
   aurix_config_gpio(AURIX_GPIO(23, 4, GPIO_INPUT, GPIO_PULL_UP));
 }
-#endif /* CONFIG_TC4X_QSPI6 */
+#endif /* CONFIG_TC4X_QSPI6_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI7
+#ifdef CONFIG_TC4X_QSPI7_MASTER
 /****************************************************************************
  * Name: tc4x7_qspi7_pinmux
  *
@@ -354,7 +354,7 @@ static void tc4x7_qspi7_pinmux(void)
   aurix_config_gpio(AURIX_GPIO(15, 2, GPIO_PERIPH, GPIO_ALT7)
                     | GPIO_PERIPH_OWN_PAD);
 }
-#endif /* CONFIG_TC4X_QSPI7 */
+#endif /* CONFIG_TC4X_QSPI7_MASTER */
 
 #ifdef CONFIG_TC4X_QSPI4_LOOPBACK
 /****************************************************************************
@@ -546,42 +546,42 @@ int tc4x7_qspi_initialize(int bus)
 
   switch (bus)
     {
-#ifdef CONFIG_TC4X_QSPI0
+#ifdef CONFIG_TC4X_QSPI0_MASTER
       case 0:
         tc4x7_qspi0_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI1
+#ifdef CONFIG_TC4X_QSPI1_MASTER
       case 1:
         tc4x7_qspi1_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI2
+#ifdef CONFIG_TC4X_QSPI2_MASTER
       case 2:
         tc4x7_qspi2_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI3
+#ifdef CONFIG_TC4X_QSPI3_MASTER
       case 3:
         tc4x7_qspi3_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI4
+#ifdef CONFIG_TC4X_QSPI4_MASTER
       case 4:
         tc4x7_qspi4_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI5
+#ifdef CONFIG_TC4X_QSPI5_MASTER
       case 5:
         tc4x7_qspi5_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI6
+#ifdef CONFIG_TC4X_QSPI6_MASTER
       case 6:
         tc4x7_qspi6_pinmux();
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI7
+#ifdef CONFIG_TC4X_QSPI7_MASTER
       case 7:
         tc4x7_qspi7_pinmux();
         break;
@@ -635,7 +635,7 @@ int tc4x7_qspi_bringup(void)
 {
   int ret = OK;
 
-#ifdef CONFIG_TC4X_QSPI0
+#ifdef CONFIG_TC4X_QSPI0_MASTER
   ret = tc4x7_qspi_initialize(0);
   if (ret < 0)
     {
@@ -644,7 +644,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI1
+#ifdef CONFIG_TC4X_QSPI1_MASTER
   ret = tc4x7_qspi_initialize(1);
   if (ret < 0)
     {
@@ -653,7 +653,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI2
+#ifdef CONFIG_TC4X_QSPI2_MASTER
   ret = tc4x7_qspi_initialize(2);
   if (ret < 0)
     {
@@ -662,7 +662,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI3
+#ifdef CONFIG_TC4X_QSPI3_MASTER
   ret = tc4x7_qspi_initialize(3);
   if (ret < 0)
     {
@@ -671,7 +671,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI4
+#ifdef CONFIG_TC4X_QSPI4_MASTER
   ret = tc4x7_qspi_initialize(4);
   if (ret < 0)
     {
@@ -684,7 +684,7 @@ int tc4x7_qspi_bringup(void)
 #endif
 #endif
 
-#ifdef CONFIG_TC4X_QSPI5
+#ifdef CONFIG_TC4X_QSPI5_MASTER
   ret = tc4x7_qspi_initialize(5);
   if (ret < 0)
     {
@@ -693,7 +693,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI6
+#ifdef CONFIG_TC4X_QSPI6_MASTER
   ret = tc4x7_qspi_initialize(6);
   if (ret < 0)
     {
@@ -702,7 +702,7 @@ int tc4x7_qspi_bringup(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI7
+#ifdef CONFIG_TC4X_QSPI7_MASTER
   ret = tc4x7_qspi_initialize(7);
   if (ret < 0)
     {
@@ -714,5 +714,5 @@ int tc4x7_qspi_bringup(void)
   return ret;
 }
 
-#endif /* CONFIG_TC4X_QSPI */
+#endif /* CONFIG_TC4X_QSPI_MASTER */
 

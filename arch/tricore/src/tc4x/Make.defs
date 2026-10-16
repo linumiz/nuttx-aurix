@@ -33,7 +33,7 @@ ifeq ($(CONFIG_TC4X_I2C),y)
 CHIP_CSRCS += tc4x_i2c.c
 endif
 
-ifeq ($(CONFIG_TC4X_QSPI),y)
+ifeq ($(CONFIG_TC4X_QSPI_MASTER),y)
 CHIP_CSRCS += tc4x_qspi.c
 endif
 

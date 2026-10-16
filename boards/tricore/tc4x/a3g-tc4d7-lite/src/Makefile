@@ -34,7 +34,7 @@ ifeq ($(CONFIG_USERLED),y)
 CSRCS += tc4d7_userleds.c
 endif
 
-ifeq ($(CONFIG_TC4X_QSPI),y)
+ifeq ($(CONFIG_TC4X_QSPI_MASTER),y)
 CSRCS += tc4d7_qspi.c
 endif
 

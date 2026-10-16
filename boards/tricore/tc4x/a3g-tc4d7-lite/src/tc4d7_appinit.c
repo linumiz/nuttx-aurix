@@ -45,7 +45,7 @@
 #  include <nuttx/input/buttons.h>
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
 int tc4d7_qspi_bringup(void);
 #endif
 
@@ -444,7 +444,7 @@ void board_late_initialize(void)
     }
 #endif
 
-#ifdef CONFIG_TC4X_QSPI
+#ifdef CONFIG_TC4X_QSPI_MASTER
   tc4d7_qspi_bringup();
 #endif
 

@@ -26,7 +26,7 @@ if(CONFIG_TC4X_I2C)
   list(APPEND SRCS tc4x_i2c.c)
 endif()
 
-if(CONFIG_TC4X_QSPI)
+if(CONFIG_TC4X_QSPI_MASTER)
   list(APPEND SRCS tc4x_qspi.c)
 endif()
 

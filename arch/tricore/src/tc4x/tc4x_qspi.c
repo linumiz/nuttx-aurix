@@ -172,7 +172,7 @@ static const struct spi_ops_s g_tc4x_qspi_ops =
   .log_isr_errors       = false,                                       \
 }
 
-#ifdef CONFIG_TC4X_QSPI0
+#ifdef CONFIG_TC4X_QSPI0_MASTER
 static const struct tc4x_qspi_config_s g_qspi0_config =
 {
   .base       = TC4X_QSPI0_BASE,
@@ -204,9 +204,9 @@ static struct tc4x_qspi_priv_s g_qspi0_priv =
     },
   .config      = &g_qspi0_config,
 };
-#endif /* CONFIG_TC4X_QSPI0 */
+#endif /* CONFIG_TC4X_QSPI0_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI1
+#ifdef CONFIG_TC4X_QSPI1_MASTER
 static const struct tc4x_qspi_config_s g_qspi1_config =
 {
   .base       = TC4X_QSPI1_BASE,
@@ -238,9 +238,9 @@ static struct tc4x_qspi_priv_s g_qspi1_priv =
     },
   .config      = &g_qspi1_config,
 };
-#endif /* CONFIG_TC4X_QSPI1 */
+#endif /* CONFIG_TC4X_QSPI1_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI2
+#ifdef CONFIG_TC4X_QSPI2_MASTER
 static const struct tc4x_qspi_config_s g_qspi2_config =
 {
   .base       = TC4X_QSPI2_BASE,
@@ -272,9 +272,9 @@ static struct tc4x_qspi_priv_s g_qspi2_priv =
     },
   .config      = &g_qspi2_config,
 };
-#endif /* CONFIG_TC4X_QSPI2 */
+#endif /* CONFIG_TC4X_QSPI2_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI3
+#ifdef CONFIG_TC4X_QSPI3_MASTER
 static const struct tc4x_qspi_config_s g_qspi3_config =
 {
   .base       = TC4X_QSPI3_BASE,
@@ -306,9 +306,9 @@ static struct tc4x_qspi_priv_s g_qspi3_priv =
     },
   .config      = &g_qspi3_config,
 };
-#endif /* CONFIG_TC4X_QSPI3 */
+#endif /* CONFIG_TC4X_QSPI3_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI4
+#ifdef CONFIG_TC4X_QSPI4_MASTER
 static const struct tc4x_qspi_config_s g_qspi4_config =
 {
   .base       = TC4X_QSPI4_BASE,
@@ -340,9 +340,9 @@ static struct tc4x_qspi_priv_s g_qspi4_priv =
     },
   .config      = &g_qspi4_config,
 };
-#endif /* CONFIG_TC4X_QSPI4 */
+#endif /* CONFIG_TC4X_QSPI4_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI5
+#ifdef CONFIG_TC4X_QSPI5_MASTER
 static const struct tc4x_qspi_config_s g_qspi5_config =
 {
   .base       = TC4X_QSPI5_BASE,
@@ -374,9 +374,9 @@ static struct tc4x_qspi_priv_s g_qspi5_priv =
     },
   .config      = &g_qspi5_config,
 };
-#endif /* CONFIG_TC4X_QSPI5 */
+#endif /* CONFIG_TC4X_QSPI5_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI6
+#ifdef CONFIG_TC4X_QSPI6_MASTER
 static const struct tc4x_qspi_config_s g_qspi6_config =
 {
   .base       = TC4X_QSPI6_BASE,
@@ -408,9 +408,9 @@ static struct tc4x_qspi_priv_s g_qspi6_priv =
     },
   .config      = &g_qspi6_config,
 };
-#endif /* CONFIG_TC4X_QSPI6 */
+#endif /* CONFIG_TC4X_QSPI6_MASTER */
 
-#ifdef CONFIG_TC4X_QSPI7
+#ifdef CONFIG_TC4X_QSPI7_MASTER
 static const struct tc4x_qspi_config_s g_qspi7_config =
 {
   .base       = TC4X_QSPI7_BASE,
@@ -442,7 +442,7 @@ static struct tc4x_qspi_priv_s g_qspi7_priv =
     },
   .config      = &g_qspi7_config,
 };
-#endif /* CONFIG_TC4X_QSPI7 */
+#endif /* CONFIG_TC4X_QSPI7_MASTER */
 
 /****************************************************************************
  * Private Functions
@@ -680,42 +680,42 @@ FAR struct spi_dev_s *tc4x_qspibus_initialize(int bus)
 
   switch (bus)
     {
-#ifdef CONFIG_TC4X_QSPI0
+#ifdef CONFIG_TC4X_QSPI0_MASTER
       case 0:
         priv = &g_qspi0_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI1
+#ifdef CONFIG_TC4X_QSPI1_MASTER
       case 1:
         priv = &g_qspi1_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI2
+#ifdef CONFIG_TC4X_QSPI2_MASTER
       case 2:
         priv = &g_qspi2_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI3
+#ifdef CONFIG_TC4X_QSPI3_MASTER
       case 3:
         priv = &g_qspi3_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI4
+#ifdef CONFIG_TC4X_QSPI4_MASTER
       case 4:
         priv = &g_qspi4_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI5
+#ifdef CONFIG_TC4X_QSPI5_MASTER
       case 5:
         priv = &g_qspi5_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI6
+#ifdef CONFIG_TC4X_QSPI6_MASTER
       case 6:
         priv = &g_qspi6_priv;
         break;
 #endif
-#ifdef CONFIG_TC4X_QSPI7
+#ifdef CONFIG_TC4X_QSPI7_MASTER
       case 7:
         priv = &g_qspi7_priv;
         break;
