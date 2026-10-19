@@ -89,6 +89,9 @@ class Toolchain(ABC):
         phdr = "    .phdr =\n"
         phdr += "    {\n"
         for ph in elf.segments:
+            if ph.type != lief.ELF.Segment.TYPE.LOAD:
+                continue
+
             phdr += (
                 "      {\n"
                 f"        .p_type=0x{ph.type.value:x},\n"
@@ -631,6 +634,7 @@ def generate_fixup_src(args, in_dir, out_src: str):
     elf_fixup = "#include <nuttx/binfmt/elf_fixup.h>\n"
     elf_fixup += 'const struct elf_fixup_s g_elf_fixup[] locate_data(".rodata") = \n{\n'
     elf_fixup += "  {{0}}" + ",\n"
+    asserts = ""
     for elf_file in sorted(in_dir.rglob("*")):
         elf = elf_parse(str(elf_file))
         if elf is None:
@@ -663,6 +667,11 @@ def generate_fixup_src(args, in_dir, out_src: str):
             heap_start = ""
 
         entry = elf.entrypoint if elf.entrypoint else 0
+        phdr = args.toolchain.get_phdr(args, elf)
+        asserts += (
+            f"_Static_assert({phdr.count('.p_type=')} <= CONFIG_ELF_FIXUP_NSEGMENTS,\n"
+            f'               "{elf_file.stem}: too many load segments");\n'
+        )
         elf_fixup += (
             "\n  {\n"
             f'    .name="{elf_file.stem}",\n'
@@ -674,11 +683,12 @@ def generate_fixup_src(args, in_dir, out_src: str):
             f"{mode}"
             f"{heap_start}"
             f"{heap_size}"
-            f"{args.toolchain.get_phdr(args, elf)}"
+            f"{phdr}"
             "  },\n"
         )
 
     elf_fixup += "};\n"
+    elf_fixup += asserts
     with open(out_src, "w") as f:
         f.write(elf_fixup)
 
