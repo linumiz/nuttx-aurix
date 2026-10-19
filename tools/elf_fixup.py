@@ -563,6 +563,15 @@ def generate_elf_hex(args):
 
         real_flash_start = align_down(flash_base + flash_remaining, flash_aligned)
         real_ram_start = align_down(ram_base + ram_remaining, ram_aligned)
+        if real_flash_start < flash_base or real_ram_start < ram_base:
+            raise RuntimeError(
+                f"{elf_file.name} does not fit: FLASH needs 0x{flash_used:x}, "
+                f"RAM needs 0x{ram_used:x}"
+            )
+
+        # The next module goes below this one's aligned start
+        flash_remaining = real_flash_start - flash_base
+        ram_remaining = real_ram_start - ram_base
 
         # Second link with actual used sizes
         generate_link_script(
@@ -590,6 +599,32 @@ def generate_elf_hex(args):
 
     args.flash = (flash_base, flash_remaining)
     args.ram = (ram_base, ram_remaining)
+
+
+def check_kernel_overlap(args):
+    elf = elf_parse(args.elf)
+    used = []
+    for seg in elf.segments:
+        if seg.type == lief.ELF.Segment.TYPE.LOAD:
+            used.append((seg.virtual_address, seg.virtual_size))
+            used.append((seg.physical_address, seg.physical_size))
+
+    # The heap is not loaded, so it need not be in a load segment
+    syms = {s.name: s.value for s in elf.symbols if s.name in ("_sheap", "_eheap")}
+    if len(syms) == 2:
+        used.append((syms["_sheap"], syms["_eheap"] - syms["_sheap"]))
+
+    windows = (
+        ("FLASH", int(args.flash_start, 0), int(args.flash_size, 0)),
+        ("RAM", int(args.ram_start, 0), int(args.ram_size, 0)),
+    )
+    for name, base, size in windows:
+        for start, length in used:
+            if length and start < base + size and start + length > base:
+                raise RuntimeError(
+                    f"kernel 0x{start:x}+0x{length:x} overlaps the module "
+                    f"{name} window 0x{base:x}+0x{size:x}"
+                )
 
 
 def generate_fixup_src(args, in_dir, out_src: str):
@@ -781,6 +816,7 @@ def parse_args():
 
 def run():
     args = parse_args()
+    check_kernel_overlap(args)
     generate_elf_hex(args)
     generate_fixup_hex(args)
     generate_merge_hex(args)
