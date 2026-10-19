@@ -213,7 +213,6 @@ void tricore_trap_handler(uint32_t tclass, uint32_t tin)
   lowsyslog("TriCore Trap: Class %" PRIu32 " TIN %" PRIu32 " (%s) "
             "at %08lx\n", tclass, tin, tricore_trap_cause_str(tclass, tin),
             (unsigned long)regs[REG_LPC]);
-  up_dump_register(regs);
 
 #if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_ADDRENV)
   /* A fault in the application set is the task's own: return from the
@@ -234,10 +233,20 @@ void tricore_trap_handler(uint32_t tclass, uint32_t tin)
   if ((((psw >> 15) & 0x1) << 2 | ((psw >> 12) & 0x3)) == MPU_APPSET)
     {
       lowsyslog("Segmentation fault in %s\n", get_task_name(this_task()));
+      up_dump_register(regs);
 
       upper[REG_PSW] = psw & ~((0x3 << 12) | (0x1 << 15));
       regs[REG_LPC]  = (uintptr_t)_exit;
       regs[REG_D4]   = SIGSEGV;
+      return;
     }
 #endif
+
+  /* Returning would run the faulting instruction again.  In interrupt
+   * context _assert() panics for every task, not only kernel threads.
+   */
+
+  up_irq_save();
+  up_set_current_regs(regs);
+  PANIC_WITH_REGS("Unhandled trap", regs);
 }
