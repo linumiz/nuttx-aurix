@@ -38,6 +38,10 @@ ifeq ($(CONFIG_TC4X_QSPI_MASTER),y)
 CSRCS += tc4d7_qspi.c
 endif
 
+ifeq ($(CONFIG_TRICORE_QSPI_SLAVE),y)
+CSRCS += tc4d7_spislv.c
+endif
+
 ifeq ($(CONFIG_TC4X_I2C),y)
 CSRCS += tc4d7_i2c.c
 endif

@@ -49,6 +49,10 @@
 int tc4d7_qspi_bringup(void);
 #endif
 
+#ifdef CONFIG_TRICORE_QSPI_SLAVE
+int tc4d7_spislv_bringup(void);
+#endif
+
 #ifdef CONFIG_TC4X_WDT
 #  include <debug.h>
 #  include "hardware/tc4x_wdt.h"
@@ -446,6 +450,10 @@ void board_late_initialize(void)
 
 #ifdef CONFIG_TC4X_QSPI_MASTER
   tc4d7_qspi_bringup();
+#endif
+
+#ifdef CONFIG_TRICORE_QSPI_SLAVE
+  tc4d7_spislv_bringup();
 #endif
 
 #ifdef CONFIG_TC4X_WDT

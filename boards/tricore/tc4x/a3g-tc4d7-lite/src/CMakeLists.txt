@@ -43,6 +43,10 @@ if(CONFIG_TC4X_QSPI_MASTER)
   target_sources(board PRIVATE tc4d7_qspi.c)
 endif()
 
+if(CONFIG_TRICORE_QSPI_SLAVE)
+  target_sources(board PRIVATE tc4d7_spislv.c)
+endif()
+
 if(CONFIG_TC4X_I2C)
   target_sources(board PRIVATE tc4d7_i2c.c)
 endif()
