@@ -70,6 +70,22 @@
 #define TC3X_QSPI_PISEL_MRIS(v) \
         (((uint32_t)(v) << TC3X_QSPI_PISEL_MRIS_SHIFT) & \
          TC3X_QSPI_PISEL_MRIS_MASK)
+#define TC3X_QSPI_PISEL_SRIS_SHIFT      4
+#define TC3X_QSPI_PISEL_SRIS_MASK       GENMASK(6, 4)
+#define TC3X_QSPI_PISEL_SRIS(v) \
+        (((uint32_t)(v) << TC3X_QSPI_PISEL_SRIS_SHIFT) & \
+         TC3X_QSPI_PISEL_SRIS_MASK)
+#define TC3X_QSPI_PISEL_SCIS_SHIFT      8
+#define TC3X_QSPI_PISEL_SCIS_MASK       GENMASK(10, 8)
+#define TC3X_QSPI_PISEL_SCIS(v) \
+        (((uint32_t)(v) << TC3X_QSPI_PISEL_SCIS_SHIFT) & \
+         TC3X_QSPI_PISEL_SCIS_MASK)
+/* SLSIS: 0 = no slave select input, 1..7 = SLSIA..SLSIG */
+#define TC3X_QSPI_PISEL_SLSIS_SHIFT     12
+#define TC3X_QSPI_PISEL_SLSIS_MASK      GENMASK(14, 12)
+#define TC3X_QSPI_PISEL_SLSIS(v) \
+        (((uint32_t)(v) << TC3X_QSPI_PISEL_SLSIS_SHIFT) & \
+         TC3X_QSPI_PISEL_SLSIS_MASK)
 
 /* CLC -- Clock Control register -------------------------------------------*/
 
@@ -100,13 +116,38 @@
 #define TC3X_QSPI_GLOBALCON_EN            BIT(24)
 #define TC3X_QSPI_GLOBALCON_MS_SHIFT      25
 #define TC3X_QSPI_GLOBALCON_MS_MASK       GENMASK(26, 25)
-#define TC3X_QSPI_GLOBALCON_MS_MASTER     (1u << TC3X_QSPI_GLOBALCON_MS_SHIFT)
+#define TC3X_QSPI_GLOBALCON_MS_MASTER     0u
+/* Slave Transmit+Receive = MS[26:25] = 10b */
+#define TC3X_QSPI_GLOBALCON_MS_SLAVE \
+        (2u << TC3X_QSPI_GLOBALCON_MS_SHIFT)
 #define TC3X_QSPI_GLOBALCON_AREN          BIT(27)
 #define TC3X_QSPI_GLOBALCON_CLKSEL        BIT(29)
 #define TC3X_QSPI_GLOBALCON_RESETS_SHIFT  30
 #define TC3X_QSPI_GLOBALCON_RESETS_MASK   GENMASK(31, 30)
-#define TC3X_QSPI_GLOBALCON_RESETS_RUN    (1u << TC3X_QSPI_GLOBALCON_RESETS_SHIFT)
+/* RESETS=01b: SM+TXFIFO+RXFIFO reset */
+#define TC3X_QSPI_GLOBALCON_RESETS_SM \
+        (1u << TC3X_QSPI_GLOBALCON_RESETS_SHIFT)
 
+/* Error bits, common to STATUS.ERRORFLAGS, GLOBALCON1.ERRORENS and
+ * FLAGSCLEAR.ERRORCLEARS.
+ */
+
+#define TC3X_QSPI_ERR_PARITY              BIT(0)
+#define TC3X_QSPI_ERR_CONFIG              BIT(1)
+#define TC3X_QSPI_ERR_BAUD                BIT(2)   /* Slave: baud/spike    */
+#define TC3X_QSPI_ERR_TXFIFO_OVF          BIT(3)
+#define TC3X_QSPI_ERR_TXFIFO_UNF          BIT(4)   /* Slave only           */
+#define TC3X_QSPI_ERR_RXFIFO_OVF          BIT(5)
+#define TC3X_QSPI_ERR_RXFIFO_UNF          BIT(6)
+#define TC3X_QSPI_ERR_EXPECT              BIT(7)
+#define TC3X_QSPI_ERR_SLSI_MISPLACED      BIT(8)   /* Slave only           */
+
+#define TC3X_QSPI_GLOBALCON1_PT2EN        BIT(12)
+#define TC3X_QSPI_GLOBALCON1_PT2_SHIFT    23
+#define TC3X_QSPI_GLOBALCON1_PT2_MASK     GENMASK(25, 23)
+/* PT2=101b: in slave mode fires on SLSI deactivation */
+#define TC3X_QSPI_GLOBALCON1_PT2_EOF \
+        (5u << TC3X_QSPI_GLOBALCON1_PT2_SHIFT)
 
 #define TC3X_QSPI_GLOBALCON1_TXEN         BIT(9)
 #define TC3X_QSPI_GLOBALCON1_RXEN         BIT(10)
@@ -175,6 +216,7 @@
 #define TC3X_QSPI_STATUS_ERRORFLAGS_MASK  GENMASK(8, 0)
 #define TC3X_QSPI_STATUS_TXF              BIT(9)
 #define TC3X_QSPI_STATUS_RXF              BIT(10)
+#define TC3X_QSPI_STATUS_PT2F             BIT(12)
 #define TC3X_QSPI_STATUS_USRF             BIT(15)
 #define TC3X_QSPI_STATUS_TXFIFOLEVEL_SHIFT 16
 #define TC3X_QSPI_STATUS_TXFIFOLEVEL_MASK GENMASK(18, 16)
@@ -196,6 +238,8 @@
 #define TC3X_QSPI_FLAGSCLEAR_ERRORCLEAR_MASK GENMASK(8, 0)
 #define TC3X_QSPI_FLAGSCLEAR_TXC          BIT(9)
 #define TC3X_QSPI_FLAGSCLEAR_RXC          BIT(10)
+#define TC3X_QSPI_FLAGSCLEAR_PT1C         BIT(11)
+#define TC3X_QSPI_FLAGSCLEAR_PT2C         BIT(12)
 #define TC3X_QSPI_FLAGSCLEAR_USRC         BIT(15)
 
 /* KRST -- kernel reset (write password-protected via WDT) -----------------*/
@@ -205,5 +249,25 @@
 
 
 #define TC3X_QSPI_REG(base, off)        ((base) + (off))
+
+/* TC3xx QSPI SRC node indices: base 0xF0, stride 0x14 per bus.
+ * Index = byte_offset / 4.  TX=60+bus*5, RX=61+bus*5, ERR=62+bus*5,
+ * PT=63+bus*5.
+ */
+
+#define TC3X_QSPI_SRC_TX_OFFSET  0x0f0u  /* SRC_QSPI0TX byte offset */
+#define TC3X_QSPI_SRC_RX_OFFSET  0x0f4u  /* SRC_QSPI0RX byte offset */
+#define TC3X_QSPI_SRC_ER_OFFSET  0x0f8u  /* SRC_QSPI0ERR byte offset */
+#define TC3X_QSPI_SRC_PT_OFFSET  0x0fcu  /* SRC_QSPI0PT byte offset */
+#define TC3X_QSPI_SRC_STRIDE     0x14u   /* Byte stride per module (5 nodes) */
+
+#define TC3X_QSPI_SRC_TX_NODE(w) \
+  (int)((TC3X_QSPI_SRC_TX_OFFSET + (unsigned)(w) * TC3X_QSPI_SRC_STRIDE) / 4u)
+#define TC3X_QSPI_SRC_RX_NODE(w) \
+  (int)((TC3X_QSPI_SRC_RX_OFFSET + (unsigned)(w) * TC3X_QSPI_SRC_STRIDE) / 4u)
+#define TC3X_QSPI_SRC_ER_NODE(w) \
+  (int)((TC3X_QSPI_SRC_ER_OFFSET + (unsigned)(w) * TC3X_QSPI_SRC_STRIDE) / 4u)
+#define TC3X_QSPI_SRC_PT_NODE(w) \
+  (int)((TC3X_QSPI_SRC_PT_OFFSET + (unsigned)(w) * TC3X_QSPI_SRC_STRIDE) / 4u)
 
 #endif /* __ARCH_TRICORE_SRC_TC3X_HARDWARE_TC3X_QSPI_H */

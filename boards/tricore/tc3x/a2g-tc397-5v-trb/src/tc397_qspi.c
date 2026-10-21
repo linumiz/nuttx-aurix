@@ -38,9 +38,9 @@
 #include "tc3x_qspi.h"
 #include "hardware/tc3x_qspi.h"
 
-#ifdef CONFIG_TC3X_QSPI2
+#ifdef CONFIG_TC3X_QSPI2_MASTER
 
-#ifdef CONFIG_TC3X_QSPI3
+#ifdef CONFIG_TC3X_QSPI3_MASTER
 int tc397_qspi3_init(void);
 #endif
 
@@ -515,7 +515,7 @@ int tc397_qspi_initialize(void)
   tc397_tlf30682_probe(qspi2);
   tc397_tlf30682_write_probe(qspi2);
 
-#ifdef CONFIG_TC3X_QSPI3
+#ifdef CONFIG_TC3X_QSPI3_MASTER
   (void)tc397_qspi3_init();
 #endif
 
@@ -525,9 +525,9 @@ int tc397_qspi_initialize(void)
 
 #undef QSPI2_REG
 
-#endif /* CONFIG_TC3X_QSPI2 */
+#endif /* CONFIG_TC3X_QSPI2_MASTER */
 
-#ifdef CONFIG_TC3X_QSPI3
+#ifdef CONFIG_TC3X_QSPI3_MASTER
 
 static void tc397_qspi3_pinmux(void)
 {
@@ -568,4 +568,4 @@ int tc397_qspi3_init(void)
   return OK;
 }
 
-#endif /* CONFIG_TC3X_QSPI3 */
+#endif /* CONFIG_TC3X_QSPI3_MASTER */

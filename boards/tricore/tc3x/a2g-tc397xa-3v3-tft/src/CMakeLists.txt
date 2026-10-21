@@ -47,7 +47,7 @@ if(CONFIG_CAN_MCAN)
   list(APPEND SRCS tc397_can.c)
 endif()
 
-if(CONFIG_TC3X_QSPI)
+if(CONFIG_TC3X_QSPI_MASTER)
   list(APPEND SRCS tc397_qspi.c)
 endif()
 

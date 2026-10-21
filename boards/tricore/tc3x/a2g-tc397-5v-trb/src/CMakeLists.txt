@@ -39,7 +39,7 @@ if(CONFIG_CAN_MCAN)
   target_sources(board PRIVATE tc397_can.c)
 endif()
 
-if(CONFIG_TC3X_QSPI2)
+if(CONFIG_TC3X_QSPI2_MASTER)
   target_sources(board PRIVATE tc397_qspi.c)
 endif()
 

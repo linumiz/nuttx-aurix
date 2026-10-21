@@ -42,7 +42,7 @@ int mcmcan_board_initialize(void);
 
 #endif
 
-#ifdef CONFIG_TC3X_QSPI2
+#ifdef CONFIG_TC3X_QSPI2_MASTER
 int tc397_qspi_initialize(void);
 #endif
 
@@ -139,7 +139,7 @@ void board_late_initialize(void)
 #endif
 
 
-#ifdef CONFIG_TC3X_QSPI2
+#ifdef CONFIG_TC3X_QSPI2_MASTER
   ret = tc397_qspi_initialize();
   if (ret < 0)
     {

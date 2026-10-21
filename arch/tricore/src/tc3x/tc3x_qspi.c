@@ -133,7 +133,7 @@ static const struct spi_ops_s g_tc3x_qspi_ops =
   .log_isr_errors       = true,                                        \
 }
 
-#ifdef CONFIG_TC3X_QSPI2
+#ifdef CONFIG_TC3X_QSPI2_MASTER
 
 static const struct tc3x_qspi_config_s g_qspi2_config =
 {
@@ -169,7 +169,7 @@ static struct tc3x_qspi_priv_s g_qspi2_priv =
 
 #endif
 
-#ifdef CONFIG_TC3X_QSPI3
+#ifdef CONFIG_TC3X_QSPI3_MASTER
 
 static const struct tc3x_qspi_config_s g_qspi3_config =
 {
@@ -201,6 +201,42 @@ static struct tc3x_qspi_priv_s g_qspi3_priv =
       .initialized = false,
     },
   .config      = &g_qspi3_config,
+};
+
+#endif
+
+#ifdef CONFIG_TC3X_QSPI4_MASTER
+
+static const struct tc3x_qspi_config_s g_qspi4_config =
+{
+  .base       = TC3X_QSPI4_BASE,
+  .fspb       = CONFIG_TC3X_QSPI_FSPB_HZ,
+  .bus        = 4,
+  .default_cs = CONFIG_TC3X_QSPI4_DEFAULT_CS,
+  .mris       = 1,
+  .srpn_tx    = CONFIG_TC3X_QSPI4_TXIRQ,
+  .srpn_rx    = CONFIG_TC3X_QSPI4_RXIRQ,
+  .srpn_err   = CONFIG_TC3X_QSPI4_ERIRQ,
+};
+
+static const struct aurix_qspi_regmap_s g_qspi4_regmap =
+  TC3X_QSPI_REGMAP(4);
+
+static struct tc3x_qspi_priv_s g_qspi4_priv =
+{
+  .common =
+    {
+      .spidev      = { .ops = &g_tc3x_qspi_ops },
+      .regmap      = &g_qspi4_regmap,
+      .lock        = NXMUTEX_INITIALIZER,
+      .frequency   = 1000000u,
+      .actual_freq = 0u,
+      .mode        = SPIDEV_MODE0,
+      .nbits       = 8,
+      .cs          = CONFIG_TC3X_QSPI4_DEFAULT_CS,
+      .initialized = false,
+    },
+  .config      = &g_qspi4_config,
 };
 
 #endif
@@ -248,7 +284,7 @@ static int qspi_hw_init(struct tc3x_qspi_priv_s *priv)
             | TC3X_QSPI_GLOBALCON_MS_MASTER
             | TC3X_QSPI_GLOBALCON_EN
             | TC3X_QSPI_GLOBALCON_CLKSEL
-            | TC3X_QSPI_GLOBALCON_RESETS_RUN;
+            | TC3X_QSPI_GLOBALCON_RESETS_SM;
   aurix_qspi_putreg(rm, TC3X_QSPI_GLOBALCON_OFFSET, globalcon);
 
   aurix_qspi_putreg(rm, TC3X_QSPI_GLOBALCON1_OFFSET, 0u);  /* single FIFO entry */
@@ -298,14 +334,19 @@ FAR struct spi_dev_s *tc3x_qspibus_initialize(int bus)
 
   switch (bus)
     {
-#ifdef CONFIG_TC3X_QSPI2
+#ifdef CONFIG_TC3X_QSPI2_MASTER
       case 2:
         priv = &g_qspi2_priv;
         break;
 #endif
-#ifdef CONFIG_TC3X_QSPI3
+#ifdef CONFIG_TC3X_QSPI3_MASTER
       case 3:
         priv = &g_qspi3_priv;
+        break;
+#endif
+#ifdef CONFIG_TC3X_QSPI4_MASTER
+      case 4:
+        priv = &g_qspi4_priv;
         break;
 #endif
       default:

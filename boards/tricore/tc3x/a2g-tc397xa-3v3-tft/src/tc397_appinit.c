@@ -57,7 +57,7 @@ struct mtd_dev_s *tricore_flash_initialize(void);
 int mcmcan_board_initialize(void);
 #endif
 
-#if defined(CONFIG_TC3X_QSPI2) || defined(CONFIG_TC3X_QSPI3)
+#if defined(CONFIG_TC3X_QSPI2_MASTER) || defined(CONFIG_TC3X_QSPI3_MASTER)
 int tc397_qspi_initialize(void);
 #endif
 
@@ -139,7 +139,7 @@ void board_late_initialize(void)
     }
 #endif
 
-#if defined(CONFIG_TC3X_QSPI2) || defined(CONFIG_TC3X_QSPI3)
+#if defined(CONFIG_TC3X_QSPI2_MASTER) || defined(CONFIG_TC3X_QSPI3_MASTER)
   ret = tc397_qspi_initialize();
   if (ret < 0)
     {

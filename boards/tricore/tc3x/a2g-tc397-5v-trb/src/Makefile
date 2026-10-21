@@ -34,7 +34,7 @@ ifeq ($(CONFIG_CAN_MCAN),y)
 CSRCS += tc397_can.c
 endif
 
-ifeq ($(CONFIG_TC3X_QSPI2),y)
+ifeq ($(CONFIG_TC3X_QSPI2_MASTER),y)
 CSRCS += tc397_qspi.c
 endif
 
