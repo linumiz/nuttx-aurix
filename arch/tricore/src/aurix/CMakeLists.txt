@@ -54,4 +54,8 @@ if(CONFIG_TRICORE_ASCLIN_SPI)
   list(APPEND SRCS tricore_asclin_spi.c)
 endif()
 
+if(CONFIG_TRICORE_QSPI_SLAVE)
+  list(APPEND SRCS tricore_qspi_slave.c)
+endif()
+
 target_sources(arch PRIVATE ${SRCS})

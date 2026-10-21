@@ -281,6 +281,16 @@ config TRICORE_QSPI_SLAVE
 		Selected by any QSPI module in the slave role.  Builds the QSPI
 		slave driver.
 
+config TRICORE_QSPI_SLAVE_BUFSIZE
+	int "QSPI slave TX and RX queue size (bytes)"
+	default 256
+	range 16 32768
+	depends on TRICORE_QSPI_SLAVE
+	---help---
+		Size of each software queue between the QSPI FIFOs and the
+		SPI slave device, one for TX and one for RX.  Must be a power
+		of two.
+
 endmenu
 
 # DMA

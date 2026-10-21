@@ -59,3 +59,7 @@ endif
 ifneq ($(CONFIG_TC3X_QSPI_MASTER)$(CONFIG_TC4X_QSPI_MASTER),)
 CMN_CSRCS += aurix_qspi.c
 endif
+
+ifeq ($(CONFIG_TRICORE_QSPI_SLAVE),y)
+CMN_CSRCS += tricore_qspi_slave.c
+endif
