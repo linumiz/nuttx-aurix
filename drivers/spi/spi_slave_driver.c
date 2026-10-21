@@ -203,6 +203,9 @@ static int spi_slave_open(FAR struct file *filep)
 
   if (priv->crefs == 0)
     {
+      /* Drop data left unread by the previous session */
+
+      priv->rx_length = 0;
       SPIS_CTRLR_BIND(priv->ctrlr, (FAR struct spi_slave_dev_s *)priv,
                       CONFIG_SPI_SLAVE_DRIVER_MODE,
                       CONFIG_SPI_SLAVE_DRIVER_WIDTH);
@@ -370,6 +373,7 @@ static ssize_t spi_slave_read(FAR struct file *filep, FAR char *buffer,
 
   memcpy(buffer, priv->rx_buffer, read_bytes);
   priv->rx_length -= read_bytes;
+  memmove(priv->rx_buffer, priv->rx_buffer + read_bytes, priv->rx_length);
 
   nxmutex_unlock(&priv->lock);
   return (ssize_t)read_bytes;
@@ -695,11 +699,14 @@ static size_t spi_slave_receive(FAR struct spi_slave_dev_s *dev,
                                 FAR const void *data, size_t nwords)
 {
   FAR struct spi_slave_driver_s *priv = (FAR struct spi_slave_driver_s *)dev;
-  size_t recv_bytes = MIN(WORDS2BYTES(nwords), sizeof(priv->rx_buffer));
+  size_t recv_bytes = MIN(WORDS2BYTES(nwords),
+                          sizeof(priv->rx_buffer) - priv->rx_length);
 
-  memcpy(priv->rx_buffer, data, recv_bytes);
+  /* Append: poll() runs qpoll while unread data may still be buffered */
 
-  priv->rx_length = recv_bytes;
+  memcpy(priv->rx_buffer + priv->rx_length, data, recv_bytes);
+
+  priv->rx_length += recv_bytes;
 
   return BYTES2WORDS(recv_bytes);
 }
