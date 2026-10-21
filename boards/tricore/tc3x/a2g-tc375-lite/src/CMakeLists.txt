@@ -39,8 +39,12 @@ if(CONFIG_USERLED)
   target_sources(board PRIVATE tc375_userleds.c)
 endif()
 
-if(CONFIG_TC3X_QSPI)
+if(CONFIG_TC3X_QSPI_MASTER)
   target_sources(board PRIVATE tc375_qspi.c)
+endif()
+
+if(CONFIG_TRICORE_QSPI_SLAVE)
+  target_sources(board PRIVATE tc375_spislv.c)
 endif()
 
 if(CONFIG_TC3X_I2C)

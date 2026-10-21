@@ -35,8 +35,12 @@ ifeq ($(CONFIG_USERLED),y)
 CSRCS += tc375_userleds.c
 endif
 
-ifeq ($(CONFIG_TC3X_QSPI),y)
+ifeq ($(CONFIG_TC3X_QSPI_MASTER),y)
 CSRCS += tc375_qspi.c
+endif
+
+ifeq ($(CONFIG_TRICORE_QSPI_SLAVE),y)
+CSRCS += tc375_spislv.c
 endif
 
 ifeq ($(CONFIG_TC3X_I2C),y)

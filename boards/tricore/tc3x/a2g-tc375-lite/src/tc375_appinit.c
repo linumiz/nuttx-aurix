@@ -63,8 +63,12 @@ int aurix_smu_register(const char *path,
                        FAR struct aurix_smu_lowerhalf_s *lower);
 #endif
 
-#ifdef CONFIG_TC3X_QSPI3
+#if defined(CONFIG_TC3X_QSPI3_MASTER) || defined(CONFIG_TC3X_QSPI4_MASTER)
 int tc375_qspi_initialize(void);
+#endif
+
+#ifdef CONFIG_TRICORE_QSPI_SLAVE
+int tc375_spislv_initialize(void);
 #endif
 
 #ifdef CONFIG_TC3X_I2C
@@ -216,8 +220,12 @@ void board_late_initialize(void)
   }
 #endif
 
-#ifdef CONFIG_TC3X_QSPI3
+#if defined(CONFIG_TC3X_QSPI3_MASTER) || defined(CONFIG_TC3X_QSPI4_MASTER)
   tc375_qspi_initialize();
+#endif
+
+#ifdef CONFIG_TRICORE_QSPI_SLAVE
+  tc375_spislv_initialize();
 #endif
 
 #ifdef CONFIG_TC3X_I2C0
