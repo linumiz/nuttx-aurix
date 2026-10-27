@@ -14,12 +14,13 @@
  *
  ****************************************************************************/
 
-/* SNPS DesignWare XPCS1 SGMII 1G bringup for the AURIX TC4Dx HSPHY lane
- * that carries GETH0 to the external RTL8221B.
- * 1000BASE-T with auto-negotiation enabled on the PCS side.
+/* SNPS DesignWare XPCS SGMII 1G bringup for the AURIX TC4Dx HSPHY lanes
+ * that carry GETH0 to the external RTL8221B PHYs.  Both lanes share one
+ * sequence; their analog and auto-negotiation settings differ.
  */
 
 #include <nuttx/config.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <debug.h>
 #include <errno.h>
@@ -28,7 +29,22 @@
 #include <nuttx/bits.h>
 
 #include "tricore_internal.h"
+
+/* Resolve the register macros against the lane being programmed. */
+
+#define TC4XX_XPCS_BASE xpcs_base
 #include "hardware/tc4x_xpcs.h"
+
+#include "tc4x_geth.h"
+
+struct tc4x_xpcs_config_s
+{
+  uintptr_t base;
+  uint32_t mplla_ctrl6;
+  uint32_t rx_misc_ctrl0;
+  uint8_t port;
+  bool autoneg;
+};
 
 static void xpcs_write(uintptr_t reg, uint32_t val)
 {
@@ -45,7 +61,7 @@ static void xpcs_modreg(uint32_t setbits, uint32_t mask, uintptr_t reg)
   modreg32(setbits, mask, reg);
 }
 
-static int xpcs_tx_req_ack(void)
+static int xpcs_tx_req_ack(uintptr_t xpcs_base)
 {
   int i;
 
@@ -81,8 +97,10 @@ static int xpcs_tx_req_ack(void)
   return 0;
 }
 
-int tc4x_xpcs1_sgmii_1g_init(void)
+static int tc4x_xpcs_sgmii_1g_init(
+  FAR const struct tc4x_xpcs_config_s *config)
 {
+  uintptr_t xpcs_base = config->base;
   int i;
   int ret;
 
@@ -97,7 +115,7 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   if (i == 1000)
     {
-      nerr("XPCS1 SRAM INIT_DN timeout\n");
+      nerr("XPCS%d SRAM INIT_DN timeout\n", config->port);
       return -EIO;
     }
 
@@ -113,7 +131,7 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   if (i == 2000)
     {
-      nerr("XPCS1 PCS reset timeout\n");
+      nerr("XPCS%d PCS reset timeout\n", config->port);
       return -EIO;
     }
 
@@ -129,10 +147,12 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   xpcs_modreg(0, BIT(13), TC4XX_XPCS_PCS_SR_XS_CTRL1);
 
-  /* MII CTRL: AN_ENABLE=1, DUPLEX=1, SS6=1, SS13=0 -> SGMII 1G full duplex */
+  /* MII CTRL: AN_ENABLE only on negotiated lanes, DUPLEX=1, SS6=1, SS13=0
+   * -> SGMII 1G full duplex.
+   */
 
   xpcs_write(TC4XX_XPCS_MII_CTRL,
-             XPCS_MII_CTRL_AN_ENABLE |
+             (config->autoneg ? XPCS_MII_CTRL_AN_ENABLE : 0) |
              XPCS_MII_CTRL_DUPLEX |
              XPCS_MII_CTRL_SS6);
 
@@ -141,14 +161,14 @@ int tc4x_xpcs1_sgmii_1g_init(void)
   if (xpcs_read(TC4XX_XPCS_PMA_MPLL_CMN_CTRL) & XPCS_MPLL_CMN_MPLL_EN_0)
     {
       xpcs_modreg(0, XPCS_MPLL_CMN_MPLL_EN_0, TC4XX_XPCS_PMA_MPLL_CMN_CTRL);
-      ret = xpcs_tx_req_ack();
+      ret = xpcs_tx_req_ack(xpcs_base);
       if (ret < 0)
         {
           /* The transmitter does not acknowledge while the MPLL is going
            * down. Take the request away and carry on into the clock setup.
            */
 
-          ninfo("XPCS1 TX req/ack (pre-config) skipped\n");
+          ninfo("XPCS%d TX req/ack (pre-config) skipped\n", config->port);
           xpcs_modreg(0, XPCS_TX_GENCTRL2_TX_REQ_0,
                       TC4XX_XPCS_PMA_TX_GENCTRL2);
         }
@@ -164,22 +184,22 @@ int tc4x_xpcs1_sgmii_1g_init(void)
              (1u << XPCS_MPLLA_CTRL2_TX_CLK_DIV_SHIFT) |
              XPCS_MPLLA_CTRL2_DIV10_CLK_EN);
 
-  ret = xpcs_tx_req_ack();
+  ret = xpcs_tx_req_ack(xpcs_base);
   if (ret < 0)
     {
-      ninfo("XPCS1 TX req/ack skipped (cold start, no MPLL yet)\n");
+      ninfo("XPCS%d TX req/ack skipped (cold start, no MPLL yet)\n",
+            config->port);
       xpcs_modreg(0, XPCS_TX_GENCTRL2_TX_REQ_0,
                   TC4XX_XPCS_PMA_TX_GENCTRL2);
     }
 
   xpcs_modreg(1000u, XPCS_VCO_CAL_LD0_VAL, TC4XX_XPCS_PMA_VCO_CAL_LD0);
   xpcs_write(TC4XX_XPCS_PMA_VCO_CAL_REF0, 10u);
-  xpcs_write(TC4XX_XPCS_PMA_MPLLA_CTRL6,
-             2u | (12u << XPCS_MPLLA_CTRL6_CP_PROP_SHIFT));
+  xpcs_write(TC4XX_XPCS_PMA_MPLLA_CTRL6, config->mplla_ctrl6);
   xpcs_write(TC4XX_XPCS_PMA_MPLLA_CTRL7,
              1u | (10u << XPCS_MPLLA_CTRL7_CP_PROP_GS_SHIFT));
   xpcs_write(TC4XX_XPCS_PMA_MISC_CTRL2, 1u);
-  xpcs_write(TC4XX_XPCS_PMA_RX_MISC_CTRL0, 161u);
+  xpcs_write(TC4XX_XPCS_PMA_RX_MISC_CTRL0, config->rx_misc_ctrl0);
   xpcs_write(TC4XX_XPCS_PMA_RX_GENCTRL1, XPCS_RX_GENCTRL1_RX_TERM_ACDC_0);
   xpcs_write(TC4XX_XPCS_PMA_RX_GENCTRL2, 1u << 8);
   xpcs_write(TC4XX_XPCS_PMA_RX_GENCTRL4, 0u);
@@ -196,7 +216,7 @@ int tc4x_xpcs1_sgmii_1g_init(void)
   xpcs_modreg(XPCS_MPLL_CMN_MPLL_EN_0, XPCS_MPLL_CMN_MPLL_EN_0,
               TC4XX_XPCS_PMA_MPLL_CMN_CTRL);
 
-  (void)xpcs_tx_req_ack();
+  (void)xpcs_tx_req_ack(xpcs_base);
 
   /* RX_REQ/ACK handshake to latch RX config. */
   {
@@ -233,7 +253,7 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   if (i == 2000)
     {
-      nerr("XPCS1 INIT bit did not self-clear\n");
+      nerr("XPCS%d INIT bit did not self-clear\n", config->port);
       return -EIO;
     }
 
@@ -260,7 +280,8 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   if (i == 2000)
     {
-      nwarn("XPCS1 PSEQ_STATE never reached 110B (continuing)\n");
+      nwarn("XPCS%d PSEQ_STATE never reached 110B (continuing)\n",
+            config->port);
     }
 
   /* Step 9: Write 0 (no read-modify-write) to SR_XS_PCS_CTRL1 to clear
@@ -282,7 +303,7 @@ int tc4x_xpcs1_sgmii_1g_init(void)
 
   if (i == 2000)
     {
-      nerr("XPCS1 PSEQ_STATE never reached 100B\n");
+      nerr("XPCS%d PSEQ_STATE never reached 100B\n", config->port);
       return -EIO;
     }
 
@@ -291,11 +312,12 @@ int tc4x_xpcs1_sgmii_1g_init(void)
   xpcs_modreg(XPCS_TX_GENCTRL1_TX_CLK_RDY_0, XPCS_TX_GENCTRL1_TX_CLK_RDY_0,
               TC4XX_XPCS_PMA_TX_GENCTRL1);
 
-  /* Set MAC_AUTO_SW=1 so XPCS auto-switches to the negotiated SGMII
-   * speed after CL37 AN completes (per TRM VR_XS_PCS_DIG_CTRL1 desc).
+  /* On negotiated lanes set MAC_AUTO_SW=1 so XPCS auto-switches to the
+   * negotiated SGMII speed after CL37 AN completes (per TRM
+   * VR_XS_PCS_DIG_CTRL1 desc).
    */
 
-  xpcs_modreg(XPCS_PCS_VR_DIG_CTRL1_MAC_AUTO_SW,
+  xpcs_modreg(config->autoneg ? XPCS_PCS_VR_DIG_CTRL1_MAC_AUTO_SW : 0,
               XPCS_PCS_VR_DIG_CTRL1_MAC_AUTO_SW,
               TC4XX_XPCS_PCS_VR_XS_DIG_CTRL1);
 
@@ -306,4 +328,34 @@ int tc4x_xpcs1_sgmii_1g_init(void)
               TC4XX_XPCS_MII_VR_AN_CTRL);
 
   return 0;
+}
+
+/* XPCS0 keeps the forced-mode settings proven with the iLLD DRE setup. */
+
+int tc4x_xpcs0_sgmii_1g_init(void)
+{
+  static const struct tc4x_xpcs_config_s config =
+  {
+    .base          = TC4XX_XPCS0_BASE,
+    .mplla_ctrl6   = 2u | (5u << XPCS_MPLLA_CTRL6_CP_PROP_SHIFT),
+    .rx_misc_ctrl0 = 1u,
+    .port          = 0,
+    .autoneg       = false,
+  };
+
+  return tc4x_xpcs_sgmii_1g_init(&config);
+}
+
+int tc4x_xpcs1_sgmii_1g_init(void)
+{
+  static const struct tc4x_xpcs_config_s config =
+  {
+    .base          = TC4XX_XPCS1_BASE,
+    .mplla_ctrl6   = 2u | (12u << XPCS_MPLLA_CTRL6_CP_PROP_SHIFT),
+    .rx_misc_ctrl0 = 161u,
+    .port          = 1,
+    .autoneg       = true,
+  };
+
+  return tc4x_xpcs_sgmii_1g_init(&config);
 }

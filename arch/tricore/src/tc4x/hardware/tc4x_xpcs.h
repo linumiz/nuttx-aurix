@@ -26,8 +26,11 @@
  * at compile time via TC4XX_XPCS_BASE.
  */
 
+#define TC4XX_XPCS0_BASE                        0xF2800000u
+#define TC4XX_XPCS1_BASE                        0xF3000000u
+
 #ifndef TC4XX_XPCS_BASE
-#  define TC4XX_XPCS_BASE                       0xF3000000u
+#  define TC4XX_XPCS_BASE                       TC4XX_XPCS1_BASE
 #endif
 
 /* PMA */
