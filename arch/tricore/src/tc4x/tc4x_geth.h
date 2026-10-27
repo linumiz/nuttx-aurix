@@ -32,12 +32,20 @@
 #define TC4XX_ETH_MACEN             (TC4XX_ETH_BASE + 0x018)
 #define TC4XX_ETH_ACCEN_GBL_WRA     (TC4XX_ETH_BASE + 0x040)
 #define TC4XX_ETH_ACCEN_GBL_WRB     (TC4XX_ETH_BASE + 0x044)
+#define TC4XX_ETH_ACCEN_GBL_RDA     (TC4XX_ETH_BASE + 0x048)
+#define TC4XX_ETH_ACCEN_GBL_RDB     (TC4XX_ETH_BASE + 0x04C)
 #define TC4XX_ETH_ACCEN_MAC0_WRA    (TC4XX_ETH_BASE + 0x060)
 #define TC4XX_ETH_ACCEN_MAC0_WRB    (TC4XX_ETH_BASE + 0x064)
+#define TC4XX_ETH_ACCEN_MAC0_RDA    (TC4XX_ETH_BASE + 0x068)
+#define TC4XX_ETH_ACCEN_MAC0_RDB    (TC4XX_ETH_BASE + 0x06C)
 #define TC4XX_ETH_ACCEN_MAC1_WRA    (TC4XX_ETH_BASE + 0x080)
 #define TC4XX_ETH_ACCEN_MAC1_WRB    (TC4XX_ETH_BASE + 0x084)
+#define TC4XX_ETH_ACCEN_MAC1_RDA    (TC4XX_ETH_BASE + 0x088)
+#define TC4XX_ETH_ACCEN_MAC1_RDB    (TC4XX_ETH_BASE + 0x08C)
 #define TC4XX_ETH_ACCEN_CH_WRA(i)   (TC4XX_ETH_BASE + 0x0A0 + 0x20 * (i))
 #define TC4XX_ETH_ACCEN_CH_WRB(i)   (TC4XX_ETH_BASE + 0x0A4 + 0x20 * (i))
+#define TC4XX_ETH_ACCEN_CH_RDA(i)   (TC4XX_ETH_BASE + 0x0A8 + 0x20 * (i))
+#define TC4XX_ETH_ACCEN_CH_RDB(i)   (TC4XX_ETH_BASE + 0x0AC + 0x20 * (i))
 
 
 #define TC4XX_BRIDGE_BASE            (TC4XX_ETH_BASE + 0x1E000)
@@ -46,6 +54,8 @@
 #define TC4XX_BRIDGE_TXQ_MAP_P0      (TC4XX_BRIDGE_BASE + 0x010)
 #define TC4XX_BRIDGE_RXC_MAP_P0      (TC4XX_BRIDGE_BASE + 0x014)
 #define TC4XX_BRIDGE_PORT1_CTRL      (TC4XX_BRIDGE_BASE + 0x018)
+#define TC4XX_BRIDGE_TXQ_MAP_P1      (TC4XX_BRIDGE_BASE + 0x01C)
+#define TC4XX_BRIDGE_RXC_MAP_P1      (TC4XX_BRIDGE_BASE + 0x020)
 #define TC4XX_BRIDGE_INTR_STATUS     (TC4XX_BRIDGE_BASE + 0x104)
 #define TC4XX_BRIDGE_DMA_PORT_SEL    (TC4XX_BRIDGE_BASE + 0x110)
 
@@ -83,6 +93,16 @@ struct tc4x_geth_sigmux_s
   uint8_t refclk;
   uint8_t crsdv;
 };
+
+int tc4x_xpcs0_sgmii_1g_init(void);
+int tc4x_xpcs1_sgmii_1g_init(void);
+int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux);
+
+/* Port 1 is the network interface on DMA1; Port 0 and DMA0 are left
+ * stopped for the DRE.
+ */
+
+int tc4x_geth_dual_init(int intf, const struct tc4x_geth_sigmux_s *mux);
 
 #define TC4XX_HSPHY_ETH(i)           (TC4XX_HSPHY_BASE + 0x600 + (4 * (i)))
 #define TC4XX_HSPHY_DLLCFG           (TC4XX_HSPHY_BASE + 0x628)

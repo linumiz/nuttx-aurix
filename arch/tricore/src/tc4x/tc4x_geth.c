@@ -32,7 +32,9 @@
 
 #include <nuttx/bits.h>
 #include <nuttx/arch.h>
+#include <nuttx/mutex.h>
 #include <nuttx/net/mdio.h>
+#include <nuttx/net/tc4x_geth.h>
 
 #include "tricore_internal.h"
 #include "tc4x_geth.h"
@@ -48,6 +50,18 @@
 #define AURIX_PROT_STATE_RUN    4
 #define AURIX_PROT_STATE_CONFIG 1
 #define AURIX_PROT_SWEN         BIT(3)
+
+/* The DRE drives MAC0/DMA0 from descriptor rings in its own SRAM. */
+
+#define TC4XX_DRE_RAM_BASE       0xf9038000u
+#define TC4XX_DRE_RAM_SIZE       0x8000u
+#define TC4XX_DRE_DESC_SIZE      16u
+#define TC4XX_DRE_DESC_COUNT     4u
+#define TC4XX_DRE_RX_BUFFER_SIZE 1536u
+
+static mutex_t g_dre_lock = NXMUTEX_INITIALIZER;
+static enum tc4x_geth_dre_state_e g_dre_state =
+  TC4X_GETH_DRE_UNINITIALIZED;
 
 static void tc4x_port_prot_config(uint8_t port)
 {
@@ -86,7 +100,21 @@ static void tc4x_port_set_input(uint8_t port, uint8_t pin)
   tc4x_port_set_drvcfg(port, pin, 0);
 }
 
+static bool tc4x_dre_range_valid(uintptr_t address, size_t size)
+{
+  return address >= TC4XX_DRE_RAM_BASE &&
+         size <= TC4XX_DRE_RAM_SIZE &&
+         address - TC4XX_DRE_RAM_BASE <= TC4XX_DRE_RAM_SIZE - size;
+}
+
 int xgmac_initialize(int intf);
+int xgmac_initialize_dma(int intf, uint8_t first_dma);
+int xgmac_raw_initialize(int intf, uint8_t dma_ch);
+int xgmac_raw_attach(uint8_t dma_ch, uintptr_t tx_desc,
+                     uintptr_t rx_desc, uint16_t descriptor_count,
+                     uint16_t rx_buffer_size);
+int xgmac_raw_start(int intf, uint8_t dma_ch);
+int xgmac_raw_stop(int intf, uint8_t dma_ch);
 int dwxgmac_mac_isr(int irq, FAR void *context, FAR void *arg);
 
 uint32_t xgmac_read(uintptr_t reg)
@@ -150,8 +178,7 @@ static void init_pms_supplies(void)
 #endif
 }
 
-static int init_hsphy_mode(int port,
-                           const struct tc4x_geth_sigmux_s *mux)
+static int init_hsphy_reset(void)
 {
   int i;
 
@@ -188,7 +215,19 @@ static int init_hsphy_mode(int port,
       return -EIO;
     }
 
+  return OK;
+}
+
+/* Both lanes share one MDIO controller, so only the lane it is routed
+ * through enables it.
+ */
+
+static int init_hsphy_mode(int port,
+                           const struct tc4x_geth_sigmux_s *mux,
+                           bool enable_mdio)
+{
 #ifdef CONFIG_TRICORE_GETH_IF_SGMII
+  int i;
   /* PHYCTRL1: FSP=0 (XGMAC function), PRS=0 (internal refclk),
    * PWRDWN=0 -> wait 25us -> RST=0.
    */
@@ -199,8 +238,9 @@ static int init_hsphy_mode(int port,
   /* IntfMode[30:28]=SGMII(=4) plus this board's MDIO mux. */
 
   xgmac_modreg((4u << 28) |
-               ((mux->mdio << GETH_ETH_MDIO_SHIFT) & GETH_ETH_MDIO_MASK) |
-               GETH_ETH_MDIOEN,
+               (enable_mdio ?
+                ((mux->mdio << GETH_ETH_MDIO_SHIFT) & GETH_ETH_MDIO_MASK) |
+                GETH_ETH_MDIOEN : 0),
                GENMASK(30, 28) | GETH_ETH_MDIO_MASK | GETH_ETH_MDIOEN,
                TC4XX_HSPHY_ETH(port));
 
@@ -278,8 +318,9 @@ static int xgmac_mac_bridge_isr(int irq, FAR void *context, FAR void *arg)
   return OK;
 }
 
-static int init_geth(int port)
+static int init_geth(int port, bool dual)
 {
+  uint32_t macen = dual ? BIT(0) | BIT(1) : BIT(port);
   int i;
 
   /* Enable GETH clock */
@@ -313,31 +354,58 @@ static int init_geth(int port)
 
   xgmac_modreg(BIT(31), BIT(31), TC4XX_ETH_RST_CTRLB);
 
-  xgmac_modreg(BIT(port), BIT(port), TC4XX_ETH_MACEN);
+  xgmac_modreg(macen, macen, TC4XX_ETH_MACEN);
 
   /* Open all access protection registers */
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_GBL_WRA);
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_GBL_WRB);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_GBL_RDA);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_GBL_RDB);
 
   /* Enable per-MAC access. Both MAC0 and MAC1 unconditionally
    * so MAC1 or MAC0 works from board.
    */
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC0_WRA);
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC0_WRB);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC0_RDA);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC0_RDB);
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC1_WRA);
   xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC1_WRB);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC1_RDA);
+  xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_MAC1_RDB);
 
   for (i = 0; i < 8; i++)
     {
       xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_CH_WRA(i));
       xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_CH_WRB(i));
+      xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_CH_RDA(i));
+      xgmac_write(0xFFFFFFFF, TC4XX_ETH_ACCEN_CH_RDB(i));
     }
 
   return OK;
 }
 
-static void init_geth_bridge(int hw_port)
+static void init_geth_bridge(int hw_port, bool dual)
 {
+  if (dual)
+    {
+      /* One queue/channel pair per port: Port0 TXQ0/RxC0 <-> DMA0 and
+       * Port1 TXQ1/RxC1 <-> DMA1.  The maps must be written before the
+       * port controls.
+       */
+
+      xgmac_write(0, TC4XX_BRIDGE_BASE + 0x004);
+      xgmac_write(0x02u, TC4XX_BRIDGE_DMA_PORT_SEL);
+      xgmac_modreg(BIT(31), BIT(30) | BIT(31), TC4XX_BRIDGE_FWDCTRL);
+      xgmac_write(0x00000000u, TC4XX_BRIDGE_TXQ_MAP_P0);
+      xgmac_write(0x00000000u, TC4XX_BRIDGE_RXC_MAP_P0);
+      xgmac_write(0x00000010u, TC4XX_BRIDGE_TXQ_MAP_P1);
+      xgmac_write(0x00000010u, TC4XX_BRIDGE_RXC_MAP_P1);
+      xgmac_write(0x01000100u, TC4XX_BRIDGE_PORT0_CTRL);
+      xgmac_write(0x02000200u, TC4XX_BRIDGE_PORT1_CTRL);
+      return;
+    }
+
   if (hw_port == 1)
     {
       /* Triboard: single-port bridge mode routes to Port 1 (MAC1).
@@ -359,17 +427,49 @@ static void init_geth_bridge(int hw_port)
   xgmac_write(0, TC4XX_BRIDGE_BASE + 0x004);
 }
 
-int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux)
+static int tc4x_geth_initialize(int intf,
+                                const struct tc4x_geth_sigmux_s *mux,
+                                bool dual)
 {
   int ret;
 
+  if (dual && intf != 1)
+    {
+      return -EINVAL;
+    }
+
   init_pms_supplies();
 
-  ret = init_hsphy_mode(intf, mux);
+  /* HSPHY and GETH are reset once; a later reset would undo the other
+   * lane and port.
+   */
+
+  ret = init_hsphy_reset();
+  if (ret < 0)
+    return ret;
+
+  if (dual)
+    {
+      ret = init_hsphy_mode(0, mux, false);
+      if (ret < 0)
+        return ret;
+    }
+
+  ret = init_hsphy_mode(intf, mux, true);
   if (ret < 0)
     return ret;
 
 #ifdef CONFIG_TRICORE_GETH_IF_SGMII
+  if (dual)
+    {
+      ret = tc4x_xpcs0_sgmii_1g_init();
+      if (ret < 0)
+        {
+          nerr("XPCS0 SGMII init failed: %d\n", ret);
+          return ret;
+        }
+    }
+
   ret = tc4x_xpcs1_sgmii_1g_init();
   if (ret < 0)
     {
@@ -378,15 +478,24 @@ int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux)
     }
 #endif
 
-  ret = init_geth(intf);
+  ret = init_geth(intf, dual);
   if (ret < 0)
     return ret;
 
-  ret = xgmac_initialize(intf);
+  ret = xgmac_initialize_dma(intf, dual ? 1 : 0);
   if (ret < 0)
     return ret;
 
-  init_geth_bridge(intf);
+  /* Prepared after the network interface, whose DMA reset would clear it. */
+
+  if (dual)
+    {
+      ret = xgmac_raw_initialize(0, 0);
+      if (ret < 0)
+        return ret;
+    }
+
+  init_geth_bridge(intf, dual);
 
   ret = irq_attach(CONFIG_TRICORE_GETH_BRIDGE_IRQ, xgmac_mac_bridge_isr, (void *)intf);
   if (ret < 0)
@@ -394,5 +503,153 @@ int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux)
 
   up_enable_irq(CONFIG_TRICORE_GETH_BRIDGE_IRQ);
 
+  if (dual)
+    {
+      g_dre_state = TC4X_GETH_DRE_READY;
+    }
+
   return OK;
 }
+
+int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux)
+{
+  return tc4x_geth_initialize(intf, mux, false);
+}
+
+int tc4x_geth_dual_init(int intf, const struct tc4x_geth_sigmux_s *mux)
+{
+  return tc4x_geth_initialize(intf, mux, true);
+}
+
+int tc4x_geth_dre_attach(
+  FAR const struct tc4x_geth_dre_config_s *config)
+{
+  size_t ring_size;
+  int ret;
+
+  if (config == NULL ||
+      config->descriptor_count != TC4XX_DRE_DESC_COUNT ||
+      config->rx_buffer_size != TC4XX_DRE_RX_BUFFER_SIZE ||
+      (config->tx_desc & (TC4XX_DRE_DESC_SIZE - 1)) != 0 ||
+      (config->rx_desc & (TC4XX_DRE_DESC_SIZE - 1)) != 0)
+    {
+      return -EINVAL;
+    }
+
+  ring_size = config->descriptor_count * TC4XX_DRE_DESC_SIZE;
+  if (!tc4x_dre_range_valid(config->tx_desc, ring_size) ||
+      !tc4x_dre_range_valid(config->rx_desc, ring_size))
+    {
+      return -EFAULT;
+    }
+
+  ret = nxmutex_lock(&g_dre_lock);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  if (g_dre_state != TC4X_GETH_DRE_READY)
+    {
+      ret = -EBUSY;
+      goto out;
+    }
+
+  ret = xgmac_raw_attach(0, config->tx_desc, config->rx_desc,
+                         config->descriptor_count,
+                         config->rx_buffer_size);
+  if (ret == OK)
+    {
+      g_dre_state = TC4X_GETH_DRE_ATTACHED;
+    }
+
+out:
+  nxmutex_unlock(&g_dre_lock);
+  return ret;
+}
+
+int tc4x_geth_dre_start(void)
+{
+  int ret;
+
+  ret = nxmutex_lock(&g_dre_lock);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  if (g_dre_state != TC4X_GETH_DRE_ATTACHED)
+    {
+      ret = -EPERM;
+      goto out;
+    }
+
+  ret = xgmac_raw_start(0, 0);
+  if (ret == OK)
+    {
+      g_dre_state = TC4X_GETH_DRE_RUNNING;
+    }
+
+out:
+  nxmutex_unlock(&g_dre_lock);
+  return ret;
+}
+
+/* Stopping keeps the rings attached so a returning link can restart them. */
+
+int tc4x_geth_dre_stop(void)
+{
+  int ret;
+
+  ret = nxmutex_lock(&g_dre_lock);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  if (g_dre_state == TC4X_GETH_DRE_RUNNING)
+    {
+      ret = xgmac_raw_stop(0, 0);
+      if (ret < 0)
+        {
+          goto out;
+        }
+
+      g_dre_state = TC4X_GETH_DRE_ATTACHED;
+    }
+
+  if (g_dre_state == TC4X_GETH_DRE_ATTACHED ||
+      g_dre_state == TC4X_GETH_DRE_READY)
+    {
+      ret = OK;
+    }
+  else
+    {
+      ret = -ENODEV;
+    }
+
+out:
+  nxmutex_unlock(&g_dre_lock);
+  return ret;
+}
+
+int tc4x_geth_dre_get_state(FAR enum tc4x_geth_dre_state_e *state)
+{
+  int ret;
+
+  if (state == NULL)
+    {
+      return -EINVAL;
+    }
+
+  ret = nxmutex_lock(&g_dre_lock);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  *state = g_dre_state;
+  nxmutex_unlock(&g_dre_lock);
+  return OK;
+}
+
