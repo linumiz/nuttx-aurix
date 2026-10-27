@@ -38,6 +38,7 @@
 #include <nuttx/net/mii.h>
 #include <nuttx/net/gmii.h>
 #include <nuttx/net/mdio.h>
+#include <nuttx/net/tc4x_geth.h>
 
 #include "tc4x_geth.h"
 #include "tricore_gpio.h"
@@ -59,7 +60,8 @@
  * can tighten this back.  See triboard-phy-gaps.md.
  */
 #define BOARD_PHY_NAME        "RTL8221B-CG"
-#define BOARD_PHY_ADDR        2
+#define BOARD_PHY0_ADDR       1     /* MAC0/XPCS0, DRE */
+#define BOARD_PHY1_ADDR       2     /* MAC1/XPCS1, eth0 */
 
 #define TC4X7_MDIO_PORT       1
 
@@ -72,8 +74,6 @@
 #define PHY_ANEG_TIMEOUT      0x4FFFF
 
 struct mdio_bus_s *dwxgmac_mdio_bus_initialize(uint8_t port, uintptr_t base);
-
-int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux);
 
 /****************************************************************************
  * Private Functions
@@ -141,6 +141,8 @@ static void tc4x7_phy_reset(void)
 #define RTL_MMD_AN                  7
 #define RTL_MMD_VEND1               0x1E
 #define RTL_MMD_VEND2               0x1F
+#define RTL8221B_VEND2_FESR         0xa402
+#define RTL8221B_VEND1_SERDES_STAT  0x758d
 
 extern uint32_t xgmac_read(uintptr_t reg);
 extern void xgmac_write(uint32_t value, uintptr_t reg);
@@ -215,7 +217,7 @@ static int tc4x7_c45_read(uint8_t port, uint8_t phyaddr, uint8_t devaddr,
   return OK;
 }
 
-static int tc4x7_rtl8221b_serdes_init(uint8_t phyaddr)
+static int tc4x7_rtl8221b_serdes_init(uint8_t phyaddr, bool serdes_autoneg)
 {
   const uint8_t port = TC4X7_MDIO_PORT;
   uint16_t v;
@@ -271,7 +273,8 @@ static int tc4x7_rtl8221b_serdes_init(uint8_t phyaddr)
   /* SerDes auto-negotiation ON */
   ret = tc4x7_c45_write(port, phyaddr, RTL_MMD_VEND1, 0x7588, 0x0002);
   if (ret < 0) return ret;
-  ret = tc4x7_c45_write(port, phyaddr, RTL_MMD_VEND1, 0x7589, 0x70D0);
+  ret = tc4x7_c45_write(port, phyaddr, RTL_MMD_VEND1, 0x7589,
+                        serdes_autoneg ? 0x70D0 : 0x71D0);
   if (ret < 0) return ret;
   ret = tc4x7_c45_write(port, phyaddr, RTL_MMD_VEND1, 0x7587, 0x0003);
   if (ret < 0) return ret;
@@ -280,7 +283,10 @@ static int tc4x7_rtl8221b_serdes_init(uint8_t phyaddr)
 
   ret = tc4x7_c45_read(port, phyaddr, RTL_MMD_VEND2, 0xA412, &v);
   if (ret < 0) return ret;
-  v |= BIT(9); /* 1000BASE-T full-duplex */
+
+  /* A forced 1G SerDes cannot follow the copper side to another speed. */
+
+  v = serdes_autoneg ? v | BIT(9) : BIT(9); /* 1000BASE-T full-duplex */
   ret = tc4x7_c45_write(port, phyaddr, RTL_MMD_VEND2, 0xA412, v);
   if (ret < 0) return ret;
 
@@ -293,7 +299,7 @@ static int tc4x7_rtl8221b_serdes_init(uint8_t phyaddr)
   return OK;
 }
 
-static int tc4x7_phy_scan(struct mdio_bus_s *mdio)
+static int tc4x7_phy_scan(struct mdio_bus_s *mdio, uint8_t phyaddr)
 {
   uint16_t id1;
   uint16_t id2;
@@ -301,10 +307,10 @@ static int tc4x7_phy_scan(struct mdio_bus_s *mdio)
   int      n = 0;
   int      i;
 
-  order[n++] = BOARD_PHY_ADDR;
+  order[n++] = phyaddr;
   for (uint8_t a = 1; a < 32; a++)
     {
-      if (a != BOARD_PHY_ADDR)
+      if (a != phyaddr)
         order[n++] = a;
     }
 
@@ -327,9 +333,9 @@ static int tc4x7_phy_scan(struct mdio_bus_s *mdio)
   return -ENODEV;
 }
 
-static int tc4x7_init_phy(struct mdio_bus_s *mdio)
+static int tc4x7_init_phy(struct mdio_bus_s *mdio, uint8_t phyaddr,
+                          bool serdes_autoneg, bool wait_for_link)
 {
-  uint8_t phyaddr;
   uint16_t phyval;
   int ret;
   int to;
@@ -337,13 +343,21 @@ static int tc4x7_init_phy(struct mdio_bus_s *mdio)
   volatile uint32_t timeout;
 #endif
 
-  ret = tc4x7_phy_scan(mdio);
+  ret = tc4x7_phy_scan(mdio, phyaddr);
   if (ret < 0)
     {
       return ret;
     }
 
-  phyaddr = (uint8_t)ret;
+  /* Each address is wired to its own MAC and XPCS, so a PHY found at
+   * another address must not be set up in its place.
+   */
+
+  if (ret != phyaddr)
+    {
+      printf("ERROR: no PHY at addr %u\n", (unsigned)phyaddr);
+      return -ENODEV;
+    }
 
   ret = mdio_read(mdio, phyaddr, MII_PHYID1, &phyval);
   if (ret < 0)
@@ -364,9 +378,18 @@ static int tc4x7_init_phy(struct mdio_bus_s *mdio)
 
   (void)to;
 
-  ret = tc4x7_rtl8221b_serdes_init(phyaddr);
+  ret = tc4x7_rtl8221b_serdes_init(phyaddr, serdes_autoneg);
   if (ret < 0)
     printf("WARN: SerDes MMD writes returned %d (continuing)\n", ret);
+
+  /* The DRE polls its own link, so boot does not wait for it. */
+
+  if (!wait_for_link)
+    {
+      printf("RTL8221B addr %u initialized for raw MAC0/DMA0\n",
+             (unsigned)phyaddr);
+      return OK;
+    }
 
   printf("RTL8221B init done; polling link (max 15 s)...\n");
 
@@ -515,7 +538,7 @@ int tc4x7_ethernet_initialize(void)
   tc4x7_config_geth_pins();
   tc4x7_phy_reset();
 
-  ret = tc4x_geth_init(TC4X7_GETH_INTF, &g_geth_sigmux);
+  ret = tc4x_geth_dual_init(TC4X7_GETH_INTF, &g_geth_sigmux);
   if (ret < 0)
     {
       nerr("ERROR: xgmac_initialize failed: %d\n", ret);
@@ -531,7 +554,49 @@ int tc4x7_ethernet_initialize(void)
       return -ENODEV;
     }
 
-  tc4x7_init_phy(mdio);
+  /* PHY0 uses a forced SerDes to match XPCS0; PHY1 negotiates. */
 
+  ret = tc4x7_init_phy(mdio, BOARD_PHY0_ADDR, false, false);
+  if (ret < 0)
+    {
+      printf("ERROR: PHY0 init failed: %d\n", ret);
+    }
+
+  tc4x7_init_phy(mdio, BOARD_PHY1_ADDR, true, true);
+
+  return OK;
+}
+
+int tc4x_geth_dre_link_status(FAR bool *link_up)
+{
+  uint16_t fast_ethernet_status;
+  uint16_t serdes_status;
+  int ret;
+
+  if (link_up == NULL)
+    {
+      return -EINVAL;
+    }
+
+  ret = tc4x7_c45_read(TC4X7_MDIO_PORT, BOARD_PHY0_ADDR,
+                       RTL_MMD_VEND2, RTL8221B_VEND2_FESR,
+                       &fast_ethernet_status);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  ret = tc4x7_c45_read(TC4X7_MDIO_PORT, BOARD_PHY0_ADDR,
+                       RTL_MMD_VEND1, RTL8221B_VEND1_SERDES_STAT,
+                       &serdes_status);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  /* Both the copper link and the PHY-to-XPCS0 SerDes link must be up. */
+
+  *link_up = (fast_ethernet_status & BIT(2)) != 0 &&
+             (serdes_status & BIT(1)) != 0;
   return OK;
 }
