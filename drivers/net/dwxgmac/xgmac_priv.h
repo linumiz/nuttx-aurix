@@ -506,7 +506,7 @@ static inline void eth_dwmac_mtl_txq_init(const struct xgmac_driver_s *priv,
               (qcfg->sf ? MTL_TXQX_OPERATION_MODE_TSF
                         : FIELD_PREP(MTL_TXQX_OPERATION_MODE_TTC, qcfg->threshold)) |
               FIELD_PREP(GENMASK(3, 2), 0x2),
-              priv->base + MTL_TXQX_OPERATION_MODE(queue));
+              priv->base + MTL_TXQX_OPERATION_MODE(qcfg->nr));
 }
 
 static inline void eth_dwmac_mtl_set_rxq_ctrl(const struct xgmac_driver_s *priv)

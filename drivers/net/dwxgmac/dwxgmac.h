@@ -25,6 +25,10 @@
 #include <nuttx/wqueue.h>
 #include <nuttx/bits.h>
 
+uint32_t xgmac_read(uintptr_t reg);
+void xgmac_write(uint32_t value, uintptr_t reg);
+void xgmac_modreg(uint32_t value, uint32_t mask, uintptr_t reg);
+
 #ifdef CONFIG_NET_DWXGMAC_PTP
 #  include <nuttx/timers/ptp_clock.h>
 #  define DWXGMAC_PTP_TXTS_DEPTH  8

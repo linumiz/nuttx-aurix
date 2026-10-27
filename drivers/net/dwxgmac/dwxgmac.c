@@ -196,7 +196,7 @@ static uint8_t xgmac_rxq_pcp_mask(uint8_t queue)
   return mask;
 }
 
-static void xgmac_cfg_init(int intf)
+static void xgmac_cfg_init(int intf, uint8_t first_dma)
 {
   uint8_t ch;
 
@@ -204,13 +204,13 @@ static void xgmac_cfg_init(int intf)
     {
       g_dma_rx_cfg[intf][ch].descs       = g_rx_descs[intf][ch];
       g_dma_rx_cfg[intf][ch].descs_count = RX_DMA_DESC_CNT;
-      g_dma_rx_cfg[intf][ch].nr          = ch;
+      g_dma_rx_cfg[intf][ch].nr          = first_dma + ch;
 
       g_mtl_rx_cfg[intf][ch].nr          = ch;
       g_mtl_rx_cfg[intf][ch].priority    = xgmac_rxq_pcp_mask(ch);
       g_mtl_rx_cfg[intf][ch].threshold   = 64;
       g_mtl_rx_cfg[intf][ch].sf          = true;
-      g_mtl_rx_cfg[intf][ch].dma_channel = ch;
+      g_mtl_rx_cfg[intf][ch].dma_channel = first_dma + ch;
 
       /* Only one queue may claim multicast and broadcast, otherwise the
        * MAC duplicates those frames onto every channel.
@@ -223,9 +223,9 @@ static void xgmac_cfg_init(int intf)
     {
       g_dma_tx_cfg[intf][ch].descs       = g_tx_descs[intf][ch];
       g_dma_tx_cfg[intf][ch].descs_count = TX_DMA_DESC_CNT;
-      g_dma_tx_cfg[intf][ch].nr          = ch;
+      g_dma_tx_cfg[intf][ch].nr          = first_dma + ch;
 
-      g_mtl_tx_cfg[intf][ch].nr        = ch;
+      g_mtl_tx_cfg[intf][ch].nr        = first_dma + ch;
       g_mtl_tx_cfg[intf][ch].threshold = 64;
       g_mtl_tx_cfg[intf][ch].sf        = true;
     }
@@ -356,11 +356,12 @@ static void xgmac_check_caps(FAR struct xgmac_driver_s *priv)
 #endif
 
   /* Share the synthesized FIFO out over the active queues rather than
-   * guessing a budget at build time.
+   * guessing a budget at build time.  TX queues below the first one are
+   * parked at the 256 byte minimum in mtl_init() and come out of the budget.
    */
 
   rxfifo /= cfg->mtl_rx_queues;
-  txfifo /= cfg->mtl_tx_queues;
+  txfifo = (txfifo - cfg->mtl_tx[0].nr * 256u) / cfg->mtl_tx_queues;
 
   for (q = 0; q < cfg->mtl_rx_queues; q++)
     priv->config->dwmac.mtl_rx[q].size = rxfifo;
@@ -404,6 +405,12 @@ static void mtl_init(FAR struct xgmac_driver_s *priv)
 
   for (q = 0; q < cfg->mtl_rx_queues; q++)
     eth_dwmac_mtl_rxq_init(priv, q);
+
+#ifndef CONFIG_DWXGMAC_QOS
+  for (q = 0; q < cfg->mtl_tx[0].nr; q++)
+    xgmac_modreg(0, MTL_TXQX_OPERATION_MODE_TQS,
+                 priv->base + MTL_TXQX_OPERATION_MODE(q));
+#endif
 
   for (q = 0; q < cfg->mtl_tx_queues; q++)
     eth_dwmac_mtl_txq_init(priv, q);
@@ -1582,6 +1589,27 @@ static void xgmac_dma_tx_process(FAR struct xgmac_driver_s *priv, uint8_t ch)
     }
 }
 
+/* The interrupt reports physical DMA channels, while the ring arrays are
+ * indexed from zero.
+ */
+
+static int xgmac_dma_channel_index(
+  FAR const struct eth_dwmac_dma_ch_config *channels,
+  uint8_t count, uint8_t hw_ch)
+{
+  uint8_t logical_ch;
+
+  for (logical_ch = 0; logical_ch < count; logical_ch++)
+    {
+      if (channels[logical_ch].nr == hw_ch)
+        {
+          return logical_ch;
+        }
+    }
+
+  return -1;
+}
+
 int dwxgmac_mac_isr(int irq, FAR void *context, FAR void *arg)
 {
   FAR struct xgmac_driver_s *priv = &g_xgmac[(int)arg];
@@ -1603,6 +1631,7 @@ int dwxgmac_mac_isr(int irq, FAR void *context, FAR void *arg)
           uint32_t ch_sts =
             xgmac_read(priv->dmabase + DMA_CHi_STATUS(dma_ch));
           FAR struct xgmac_driver_s *chpriv = g_ch_owner[dma_ch];
+          int logical_ch;
 
           /* The channel belongs to whichever interface registered it, not
            * necessarily the one this interrupt was attached for.
@@ -1614,10 +1643,26 @@ int dwxgmac_mac_isr(int irq, FAR void *context, FAR void *arg)
             }
 
           if (ch_sts & (DMA_CHi_STATUS_RI | DMA_CHi_STATUS_RBU))
-            xgmac_dma_rx_process(chpriv, dma_ch);
+            {
+              logical_ch = xgmac_dma_channel_index(
+                chpriv->config->dwmac.dma_rx,
+                chpriv->config->dwmac.dma_rx_channel, dma_ch);
+              if (logical_ch >= 0)
+                {
+                  xgmac_dma_rx_process(chpriv, logical_ch);
+                }
+            }
 
           if (ch_sts & DMA_CHi_STATUS_TI)
-            xgmac_dma_tx_process(chpriv, dma_ch);
+            {
+              logical_ch = xgmac_dma_channel_index(
+                chpriv->config->dwmac.dma_tx,
+                chpriv->config->dwmac.dma_tx_channel, dma_ch);
+              if (logical_ch >= 0)
+                {
+                  xgmac_dma_tx_process(chpriv, logical_ch);
+                }
+            }
 
           /* Clear all status bits for this channel */
           xgmac_write(ch_sts, priv->dmabase + DMA_CHi_STATUS(dma_ch));
@@ -1795,7 +1840,11 @@ static const struct netdev_ops_s g_dwxgmac_ops =
   .receive  = dwxgmac_receive,
 };
 
-int xgmac_initialize(int intf)
+/* first_dma is the physical DMA channel, and TX queue, of logical channel 0.
+ * Channels below it are left to other users of a shared DMA block.
+ */
+
+int xgmac_initialize_dma(int intf, uint8_t first_dma)
 {
   FAR struct xgmac_driver_s *priv;
   uint8_t ch;
@@ -1803,10 +1852,11 @@ int xgmac_initialize(int intf)
   uint32_t hwf0;
 
   DEBUGASSERT(intf < CONFIG_DWXGMAC_NETHERNET);
+  DEBUGASSERT(first_dma + RX_CH_COUNT <= 8 && first_dma + TX_CH_COUNT <= 8);
   priv = &g_xgmac[intf];
   memset(priv, 0, sizeof(*priv));
 
-  xgmac_cfg_init(intf);
+  xgmac_cfg_init(intf, first_dma);
 
   priv->base    = CONFIG_DWXGMAC_BASE + intf * CONFIG_DWXGMAC_MAC_STRIDE;
   priv->dmabase = CONFIG_DWXGMAC_BASE + CONFIG_DWXGMAC_DMA_OFFSET;
@@ -1919,3 +1969,193 @@ int xgmac_initialize(int intf)
 
   return OK;
 }
+
+int xgmac_initialize(int intf)
+{
+  return xgmac_initialize_dma(intf, 0);
+}
+
+#ifndef CONFIG_DWXGMAC_QOS
+
+/* Raw control of one MAC and DMA channel whose descriptor rings are owned
+ * by another bus master (the TC4x DRE).  The channel is not registered as
+ * a network device and its interrupts stay disabled.
+ */
+
+int xgmac_raw_initialize(int intf, uint8_t dma_ch)
+{
+  static const uint8_t mac[6] = {0x00, 0x03, 0x19, 0x00, 0x00, 0x00};
+  uintptr_t base;
+  uintptr_t dmabase;
+  uint32_t q;
+
+  if (intf >= CONFIG_DWXGMAC_NETHERNET || dma_ch >= 8)
+    {
+      return -EINVAL;
+    }
+
+  base = CONFIG_DWXGMAC_BASE + intf * CONFIG_DWXGMAC_MAC_STRIDE;
+  dmabase = CONFIG_DWXGMAC_BASE + CONFIG_DWXGMAC_DMA_OFFSET;
+
+  /* Match the working iLLD MAC0 configuration, but leave the MAC and DMA
+   * stopped until the descriptor rings exist.
+   */
+
+  xgmac_write(FIELD_PREP(MAC_TX_CONFIGURATION_SS, 3),
+              base + MAC_TX_CONFIGURATION);
+  xgmac_write(MAC_RX_CONFIGURATION_DCRCC |
+              MAC_RX_CONFIGURATION_GPSLCE |
+              FIELD_PREP(MAC_RX_CONFIGURATION_GPSL, 1518),
+              base + MAC_RX_CONFIGURATION);
+  xgmac_write(MAC_PACKET_FILTER_DBF | MAC_PACKET_FILTER_SAF,
+              base + MAC_PACKET_FILTER);
+  xgmac_write(0, base + MAC_EXTENDED_CONFIGURATION);
+  xgmac_write(MAC_ADDRESSX_HIGH_AE,
+              base + MAC_ADDRESSX_HIGH(0));
+  xgmac_write(((uint32_t)mac[3] << 24) |
+              ((uint32_t)mac[2] << 16) |
+              ((uint32_t)mac[1] << 8) |
+              mac[0], base + MAC_ADDRESSX_LOW(0));
+  xgmac_write(0, base + MAC_INTERRUPT_ENABLE);
+
+  xgmac_write(0, base + MTL_OPERATION_MODE);
+  xgmac_write(FIELD_PREP(MTL_TXQX_OPERATION_MODE_TQS, 7) |
+              MTL_TXQX_OPERATION_MODE_TSF |
+              FIELD_PREP(MTL_TXQX_OPERATION_MODE_TXQEN, 2),
+              base + MTL_TXQX_OPERATION_MODE(0));
+  xgmac_write(FIELD_PREP(MTL_RXQX_OPERATION_MODE_RQS, 7) |
+              MTL_RXQX_OPERATION_MODE_RSF |
+              MTL_RXQX_OPERATION_MODE_DIS_TCP_EF |
+              MTL_RXQX_OPERATION_MODE_FUF,
+              base + MTL_RXQX_OPERATION_MODE(0));
+  xgmac_write(0, base + MTL_RXQX_CONTROL(0));
+  xgmac_write(0, base + MTL_RXQ_DMA_MAP0);
+  xgmac_write(0, base + MTL_RXQ_DMA_MAP1);
+  xgmac_write(FIELD_PREP(MAC_RXQ_CTRL0_RXQ0EN, 2),
+              base + MAC_RXQ_CTRL0);
+
+  for (q = 0; q < 8; q++)
+    {
+      xgmac_write(MTL_QX_INTERRUPT_STATUS_TXUNFIS |
+                  MTL_QX_INTERRUPT_STATUS_ABPSIS |
+                  MTL_QX_INTERRUPT_STATUS_RXOVFIS,
+                  base + MTL_QX_INTERRUPT_STATUS(q));
+      xgmac_write(0, base + MTL_QX_INTERRUPT_ENABLE(q));
+    }
+
+  xgmac_write(DMA_CHi_CONTROL_PBLX8,
+              dmabase + DMA_CHi_CONTROL(dma_ch));
+  xgmac_write(FIELD_PREP(DMA_CHi_TX_CONTROL_TXPBL, 2),
+              dmabase + DMA_CHi_TX_CONTROL(dma_ch));
+  xgmac_write(FIELD_PREP(DMA_CHi_RX_CONTROL_RBSZ, 1536) |
+              FIELD_PREP(DMA_CHi_RX_CONTROL_RXPBL, 2),
+              dmabase + DMA_CHi_RX_CONTROL(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_TXDESC_LIST_LADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_TXDESC_LIST_HADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_RXDESC_LIST_LADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_RXDESC_LIST_HADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_TXDESC_TAIL_LPOINTER(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_RXDESC_TAIL_LPOINTER(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_TX_CONTROL2(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_RX_CONTROL2(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_INTERRUPT_ENABLE(dma_ch));
+  xgmac_write(0xffffffff, dmabase + DMA_CHi_STATUS(dma_ch));
+
+  return OK;
+}
+
+/* The ring owner moves the tail pointers itself, so they are not touched. */
+
+int xgmac_raw_attach(uint8_t dma_ch, uintptr_t tx_desc,
+                     uintptr_t rx_desc, uint16_t descriptor_count,
+                     uint16_t rx_buffer_size)
+{
+  uintptr_t dmabase = CONFIG_DWXGMAC_BASE + CONFIG_DWXGMAC_DMA_OFFSET;
+
+  if (dma_ch >= 8 || descriptor_count == 0)
+    {
+      return -EINVAL;
+    }
+
+  if ((xgmac_read(dmabase + DMA_CHi_TX_CONTROL(dma_ch)) &
+       DMA_CHi_TX_CONTROL_ST) != 0 ||
+      (xgmac_read(dmabase + DMA_CHi_RX_CONTROL(dma_ch)) &
+       DMA_CHi_RX_CONTROL_SR) != 0)
+    {
+      return -EBUSY;
+    }
+
+  xgmac_modreg(FIELD_PREP(DMA_CHi_RX_CONTROL_RBSZ, rx_buffer_size),
+               DMA_CHi_RX_CONTROL_RBSZ,
+               dmabase + DMA_CHi_RX_CONTROL(dma_ch));
+  xgmac_write((uint32_t)tx_desc,
+              dmabase + DMA_CHi_TXDESC_LIST_LADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_TXDESC_LIST_HADDRESS(dma_ch));
+  xgmac_write((uint32_t)rx_desc,
+              dmabase + DMA_CHi_RXDESC_LIST_LADDRESS(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_RXDESC_LIST_HADDRESS(dma_ch));
+  xgmac_write(FIELD_PREP(DMA_CHi_TX_CONTROL2_TDRL,
+                         descriptor_count - 1),
+              dmabase + DMA_CHi_TX_CONTROL2(dma_ch));
+  xgmac_write(FIELD_PREP(DMA_CHi_RX_CONTROL2_RDRL,
+                         descriptor_count - 1),
+              dmabase + DMA_CHi_RX_CONTROL2(dma_ch));
+  xgmac_write(0, dmabase + DMA_CHi_INTERRUPT_ENABLE(dma_ch));
+  xgmac_write(0xffffffff, dmabase + DMA_CHi_STATUS(dma_ch));
+
+  return OK;
+}
+
+int xgmac_raw_start(int intf, uint8_t dma_ch)
+{
+  uintptr_t base;
+  uintptr_t dmabase;
+
+  if (intf >= CONFIG_DWXGMAC_NETHERNET || dma_ch >= 8)
+    {
+      return -EINVAL;
+    }
+
+  base = CONFIG_DWXGMAC_BASE + intf * CONFIG_DWXGMAC_MAC_STRIDE;
+  dmabase = CONFIG_DWXGMAC_BASE + CONFIG_DWXGMAC_DMA_OFFSET;
+
+  UP_DSB();
+  xgmac_modreg(MAC_RX_CONFIGURATION_RE, MAC_RX_CONFIGURATION_RE,
+               base + MAC_RX_CONFIGURATION);
+  xgmac_modreg(DMA_CHi_RX_CONTROL_SR, DMA_CHi_RX_CONTROL_SR,
+               dmabase + DMA_CHi_RX_CONTROL(dma_ch));
+  xgmac_modreg(MAC_TX_CONFIGURATION_TE, MAC_TX_CONFIGURATION_TE,
+               base + MAC_TX_CONFIGURATION);
+  xgmac_modreg(DMA_CHi_TX_CONTROL_ST, DMA_CHi_TX_CONTROL_ST,
+               dmabase + DMA_CHi_TX_CONTROL(dma_ch));
+
+  return OK;
+}
+
+int xgmac_raw_stop(int intf, uint8_t dma_ch)
+{
+  uintptr_t base;
+  uintptr_t dmabase;
+
+  if (intf >= CONFIG_DWXGMAC_NETHERNET || dma_ch >= 8)
+    {
+      return -EINVAL;
+    }
+
+  base = CONFIG_DWXGMAC_BASE + intf * CONFIG_DWXGMAC_MAC_STRIDE;
+  dmabase = CONFIG_DWXGMAC_BASE + CONFIG_DWXGMAC_DMA_OFFSET;
+
+  xgmac_modreg(0, MAC_TX_CONFIGURATION_TE,
+               base + MAC_TX_CONFIGURATION);
+  xgmac_modreg(0, DMA_CHi_TX_CONTROL_ST,
+               dmabase + DMA_CHi_TX_CONTROL(dma_ch));
+  xgmac_modreg(0, MAC_RX_CONFIGURATION_RE,
+               base + MAC_RX_CONFIGURATION);
+  xgmac_modreg(0, DMA_CHi_RX_CONTROL_SR,
+               dmabase + DMA_CHi_RX_CONTROL(dma_ch));
+  UP_DSB();
+
+  return OK;
+}
+
+#endif /* CONFIG_DWXGMAC_QOS */
