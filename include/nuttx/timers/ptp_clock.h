@@ -53,6 +53,10 @@
 #define PTP_CLOCK_SETSTATS       _PTPIOC(0xd)
 #define PTP_CLOCK_GETSTATS       _PTPIOC(0xe)
 
+#define PTP_CLOCK_GETTXTS        _PTPIOC(0xf)
+#define PTP_ENABLE_PPS           _PTPIOC(0x10)
+#define PTP_CLOCK_GETPPS         _PTPIOC(0x11)
+
 /* Maximum allowed offset measurement samples. */
 
 #define PTP_MAX_SAMPLES          25
@@ -110,6 +114,21 @@ struct ptp_clock_time
   int64_t  sec;
   uint32_t nsec;
   uint32_t reserved;
+};
+
+struct ptp_txts_s
+{
+  uint8_t msgtype;
+  uint16_t seqid;
+  struct timespec ts;
+};
+
+struct ptp_pps_status_s
+{
+  int enabled;
+  int busy;
+  int started;
+  int error;
 };
 
 struct ptp_clock_caps
