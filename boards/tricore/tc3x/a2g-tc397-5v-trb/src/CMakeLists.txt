@@ -42,3 +42,7 @@ endif()
 if(CONFIG_TC3X_QSPI2)
   target_sources(board PRIVATE tc397_qspi.c)
 endif()
+
+if(CONFIG_TC3XX_GETH)
+  target_sources(board PRIVATE tc397_ethernet.c)
+endif()

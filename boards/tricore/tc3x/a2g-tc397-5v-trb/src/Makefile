@@ -38,4 +38,8 @@ ifeq ($(CONFIG_TC3X_QSPI2),y)
 CSRCS += tc397_qspi.c
 endif
 
+ifeq ($(CONFIG_TC3XX_GETH),y)
+CSRCS += tc397_ethernet.c
+endif
+
 include $(TOPDIR)/boards/Board.mk

@@ -50,6 +50,10 @@ int tc397_qspi_initialize(void);
 int tc3x_wdt_initialize(const char *devpath, int wdtid);
 #endif
 
+#ifdef CONFIG_TC3XX_GETH
+int tc397_ethernet_initialize(void);
+#endif
+
 
 void board_aurix_setup_i2c_pin(int bus)
 {
@@ -167,6 +171,14 @@ void board_late_initialize(void)
           }
       }
   }
+#endif
+
+#ifdef CONFIG_TC3XX_GETH
+  ret = tc397_ethernet_initialize();
+  if (ret < 0)
+    {
+      _err("Ethernet init failed: %d\n", ret);
+    }
 #endif
 
 #ifdef CONFIG_BOARD_GPIO_TEST
