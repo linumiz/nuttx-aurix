@@ -715,6 +715,7 @@ static int inet_get_socketlevel_option(FAR struct socket *psock, int option,
 
 #ifdef CONFIG_NET_TIMESTAMP
       case SO_TIMESTAMP:
+      case SO_TIMESTAMPNS:
         {
           if (*value_len != sizeof(int))
             {
@@ -725,7 +726,7 @@ static int inet_get_socketlevel_option(FAR struct socket *psock, int option,
           if (psock->s_type == SOCK_DGRAM)
             {
               FAR struct udp_conn_s *conn = psock->s_conn;
-              *(FAR int *)value = (conn->timestamp != 0);
+              *(FAR int *)value = (conn->timestamp == option);
             }
           else
 #  endif
@@ -1019,6 +1020,7 @@ static int inet_set_socketlevel_option(FAR struct socket *psock, int option,
 
 #ifdef CONFIG_NET_TIMESTAMP
       case SO_TIMESTAMP: /* Report receive timestamps as cmsg */
+      case SO_TIMESTAMPNS:
         {
           if (value_len < sizeof(int))
             {
@@ -1036,7 +1038,15 @@ static int inet_set_socketlevel_option(FAR struct socket *psock, int option,
                */
 
               FAR struct udp_conn_s *conn = psock->s_conn;
-              conn->timestamp = (*((FAR int *)value) != 0);
+
+              if (*((FAR int *)value) != 0)
+                {
+                  conn->timestamp = option;
+                }
+              else if (conn->timestamp == option)
+                {
+                  conn->timestamp = 0;
+                }
 
               conn_unlock(psock->s_conn);
             }

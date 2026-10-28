@@ -74,6 +74,13 @@ static void udp_store_cmsg_timestamp(FAR struct udp_recvfrom_s *pstate,
   FAR struct msghdr *msg = pstate->ir_msg;
   struct timeval tv;
 
+  if (pstate->ir_conn->timestamp == SO_TIMESTAMPNS)
+    {
+      cmsg_append(msg, SOL_SOCKET, SO_TIMESTAMPNS,
+                  timestamp, sizeof(struct timespec));
+      return;
+    }
+
   TIMESPEC_TO_TIMEVAL(&tv, timestamp);
   cmsg_append(msg, SOL_SOCKET, SO_TIMESTAMP,
               &tv, sizeof(struct timeval));
