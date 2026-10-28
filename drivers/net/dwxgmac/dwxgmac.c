@@ -33,6 +33,8 @@
 #include <errno.h>
 
 #include <arpa/inet.h>
+#include <net/ethernet.h>
+#include <netinet/in.h>
 
 #include <nuttx/irq.h>
 #include <nuttx/arch.h>
@@ -42,6 +44,7 @@
 #include <nuttx/net/netdev.h>
 #include <nuttx/queue.h>
 #include <nuttx/random.h>
+#include <nuttx/sched.h>
 #include <nuttx/wqueue.h>
 
 #include <arch/barriers.h>
@@ -85,6 +88,64 @@
 
 #if CONFIG_IOB_BUFSIZE < CONFIG_NET_LL_GUARDSIZE + DWXGMAC_RX_BUFSZ
 #  error CONFIG_IOB_BUFSIZE must hold the L2 guard plus one RX DMA buffer
+#endif
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+#  define PTP_CLK_HZ          CONFIG_NET_DWXGMAC_PTP_CLOCK_HZ
+#  define PTP_INC_CYCLES_MIN  2
+#  define PTP_INC_CYCLES_MAX  16
+#  define PTP_SSINC_MAX       255
+#  define PTP_RX_DEFER_MAX    8
+#  define PTP_SUBNS_SHIFT     8
+#  define PTP_SUBNS_MASK      0xffu
+#  define PTP_RATE_SHIFT      24
+#  define PTP_ADDEND_SHIFT    (32 + PTP_SUBNS_SHIFT - PTP_RATE_SHIFT)
+#  define PTP_MAX_ADJ_PPB     20000000
+#  define PTP_SNAP_E2E        2
+#  define PTP_CMD_RETRIES     10
+#  define PTP_CMD_RETRY_USEC  USEC_PER_TICK
+#  define PTP_TS_CORRUPT      0xffffffffu
+#  ifdef CONFIG_DWXGMAC_QOS
+#    define RDES3_CTX_TSA     0
+#    define RDES3_CTX_TSD     0
+#  else
+#    define RDES3_CTX_TSA     BIT(4)
+#    define RDES3_CTX_TSD     BIT(6)
+#  endif
+#  define PTP_TSCTRL          (MAC_TIMESTAMP_CONTROL_TSENA | \
+                               MAC_TIMESTAMP_CONTROL_TSCFUPDT | \
+                               MAC_TIMESTAMP_CONTROL_TSCTRLSSR | \
+                               MAC_TIMESTAMP_CONTROL_TSVER2ENA | \
+                               MAC_TIMESTAMP_CONTROL_TSIPENA | \
+                               MAC_TIMESTAMP_CONTROL_TSIPV6ENA | \
+                               MAC_TIMESTAMP_CONTROL_TSIPV4ENA | \
+                               FIELD_PREP(MAC_TIMESTAMP_CONTROL_SNAPTYPSEL, \
+                                          PTP_SNAP_E2E))
+#  define PTP_MSGTYPE_MASK    0x0fu
+#  define PTP_MSG_EVENT_END   8
+#  define PTP_MSG_NONE        0xffu
+#  define PTP_HDR_LEN         34
+#  define PTP_SEQID_OFF       30
+#  define PTP_EVENT_PORT      319
+#  define ETH_TYPE_OFF        12
+#  define ETH_TYPE_LEN        2
+#  define VLAN_TAG_LEN        4
+#  define IPV4_MIN_LEN        20
+#  define IPV4_IHL_MASK       0x0fu
+#  define IPV4_IHL_UNIT       4
+#  define IPV4_PROTO_OFF      9
+#  define IPV6_HDR_LEN        40
+#  define IPV6_NEXT_OFF       6
+#  define UDP_HDR_LEN         8
+#  define UDP_DPORT_OFF       2
+#  define BYTE_SHIFT          8
+#  define PTP_TXTS_FIFO_MAX   32
+#  define PTP_READ_RETRIES    3
+#  define PTP_PPS_START_SEC   2
+#  define PTP_PPS_CMD_START   2
+#  define PTP_PPS_CMD_STOP    5
+#  define PTP_PPS_TRGT_PPS    2
+#  define PTP_PPS_HALF        2
 #endif
 
 
@@ -188,6 +249,9 @@ static void xgmac_cfg_init(int intf)
 }
 
 static void xgmac_dma_rx_process(FAR struct xgmac_driver_s *priv, uint8_t ch);
+#if defined(CONFIG_NET_DWXGMAC_PTP) && !defined(CONFIG_DWXGMAC_QOS)
+static void xgmac_ptp_txreset(FAR struct xgmac_driver_s *priv);
+#endif
 
 
 static void dma_tx_data_init(FAR struct xgmac_driver_s *priv, uint8_t ch)
@@ -412,6 +476,10 @@ static void set_link_state(FAR struct xgmac_driver_s *priv, bool up)
         eth_dwmac_dma_tx_stop(priv, ch);
       for (ch = 0; ch < cfg->dma_tx_channel; ch++)
         eth_dwmac_dma_tx_queue_flush(priv, ch);
+
+#if defined(CONFIG_NET_DWXGMAC_PTP) && !defined(CONFIG_DWXGMAC_QOS)
+      xgmac_ptp_txreset(priv);
+#endif
     }
 
   eth_dwmac_mac_rx_set_state(priv, up);
@@ -421,6 +489,799 @@ static void set_link_state(FAR struct xgmac_driver_s *priv, bool up)
 
   leave_critical_section(flags);
 }
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+static FAR struct xgmac_driver_s *xgmac_ptp_priv(
+                                    FAR struct ptp_lowerhalf_s *lower)
+{
+  if (lower == NULL)
+    {
+      return NULL;
+    }
+
+  return container_of(lower, struct xgmac_driver_s, ptp);
+}
+
+static int xgmac_ptp_wait(FAR struct xgmac_driver_s *priv, uint32_t bits)
+{
+  int i;
+
+  if (priv == NULL)
+    {
+      return -EINVAL;
+    }
+
+  for (i = 0; i < PTP_CMD_RETRIES; i++)
+    {
+      if ((xgmac_read(priv->base + MAC_TIMESTAMP_CONTROL) & bits) == 0)
+        {
+          return OK;
+        }
+
+      nxsched_usleep(PTP_CMD_RETRY_USEC);
+    }
+
+  return -EBUSY;
+}
+
+static int xgmac_ptp_cmd(FAR struct xgmac_driver_s *priv, uint32_t bit)
+{
+  int ret;
+
+  if (priv == NULL)
+    {
+      return -EINVAL;
+    }
+
+  ret = xgmac_ptp_wait(priv, bit);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  xgmac_modreg(bit, bit, priv->base + MAC_TIMESTAMP_CONTROL);
+
+  return xgmac_ptp_wait(priv, bit);
+}
+
+static void xgmac_ptp_read(FAR struct xgmac_driver_s *priv,
+                           FAR struct timespec *ts)
+{
+  uint32_t sec;
+  uint32_t nsec;
+  int i;
+
+  if (priv == NULL || ts == NULL)
+    {
+      return;
+    }
+
+  sec  = 0;
+  nsec = 0;
+
+  for (i = 0; i < PTP_READ_RETRIES; i++)
+    {
+      sec  = xgmac_read(priv->base + MAC_SYSTEM_TIME_SECONDS);
+      nsec = xgmac_read(priv->base + MAC_SYSTEM_TIME_NANOSECONDS);
+      if (sec == (uint32_t)xgmac_read(priv->base + MAC_SYSTEM_TIME_SECONDS))
+        {
+          break;
+        }
+    }
+
+  ts->tv_sec  = sec;
+  ts->tv_nsec = nsec & MAC_SYSTEM_TIME_NANOSECONDS_TSSS;
+}
+
+static int xgmac_ptp_load(FAR struct xgmac_driver_s *priv, uint32_t sec,
+                          uint32_t nsec, uint32_t cmd)
+{
+  int ret;
+
+  if (priv == NULL)
+    {
+      return -EINVAL;
+    }
+
+  ret = xgmac_ptp_wait(priv, MAC_TIMESTAMP_CONTROL_TSINIT |
+                             MAC_TIMESTAMP_CONTROL_TSUPDT);
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  xgmac_write(sec, priv->base + MAC_SYSTEM_TIME_SECONDS_UPDATE);
+  xgmac_write(nsec, priv->base + MAC_SYSTEM_TIME_NANOSECONDS_UPDATE);
+
+  return xgmac_ptp_cmd(priv, cmd);
+}
+
+static int xgmac_ptp_adjfine(FAR struct ptp_lowerhalf_s *lower, long ppb)
+{
+  FAR struct xgmac_driver_s *priv;
+  int64_t diff;
+  int ret;
+
+  if (lower == NULL)
+    {
+      return -EINVAL;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+  diff = (int64_t)priv->ptp_addend * ppb / NSEC_PER_SEC;
+
+  nxmutex_lock(&priv->ptplock);
+
+  ret = xgmac_ptp_wait(priv, MAC_TIMESTAMP_CONTROL_TSADDREG);
+  if (ret == OK)
+    {
+      xgmac_write((uint32_t)(priv->ptp_addend + diff),
+                  priv->base + MAC_TIMESTAMP_ADDEND);
+      ret = xgmac_ptp_cmd(priv, MAC_TIMESTAMP_CONTROL_TSADDREG);
+    }
+
+  nxmutex_unlock(&priv->ptplock);
+
+  return ret;
+}
+
+static int xgmac_ptp_adjtime(FAR struct ptp_lowerhalf_s *lower,
+                             int64_t delta)
+{
+  FAR struct xgmac_driver_s *priv;
+  uint64_t mag;
+  uint32_t sec;
+  uint32_t nsec;
+  bool sub;
+  int ret;
+
+  if (lower == NULL)
+    {
+      return -EINVAL;
+    }
+
+  if (delta == INT64_MIN)
+    {
+      return -ERANGE;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+  sub  = delta < 0;
+  mag  = sub ? (uint64_t)-delta : (uint64_t)delta;
+
+  if (mag / NSEC_PER_SEC > UINT32_MAX)
+    {
+      return -ERANGE;
+    }
+
+  sec  = (uint32_t)(mag / NSEC_PER_SEC);
+  nsec = (uint32_t)(mag % NSEC_PER_SEC);
+
+  if (sub)
+    {
+      sec  = -sec;
+      nsec = (NSEC_PER_SEC - nsec) |
+             MAC_SYSTEM_TIME_NANOSECONDS_UPDATE_ADDSUB;
+    }
+
+  nxmutex_lock(&priv->ptplock);
+  ret = xgmac_ptp_load(priv, sec, nsec, MAC_TIMESTAMP_CONTROL_TSUPDT);
+  nxmutex_unlock(&priv->ptplock);
+
+  return ret;
+}
+
+static int xgmac_ptp_adjphase(FAR struct ptp_lowerhalf_s *lower,
+                              int32_t phase)
+{
+  if (lower == NULL)
+    {
+      return -EINVAL;
+    }
+
+  return xgmac_ptp_adjtime(lower, phase);
+}
+
+static int xgmac_ptp_gettime(FAR struct ptp_lowerhalf_s *lower,
+                             FAR struct timespec *ts,
+                             FAR struct ptp_system_timestamp *sts)
+{
+  FAR struct xgmac_driver_s *priv;
+
+  if (lower == NULL || ts == NULL)
+    {
+      return -EINVAL;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+
+  if (sts != NULL)
+    {
+      clock_gettime(CLOCK_REALTIME, &sts->pre_ts);
+    }
+
+  xgmac_ptp_read(priv, ts);
+
+  if (sts != NULL)
+    {
+      clock_gettime(CLOCK_REALTIME, &sts->post_ts);
+    }
+
+  return OK;
+}
+
+static int xgmac_ptp_settime(FAR struct ptp_lowerhalf_s *lower,
+                             FAR const struct timespec *ts)
+{
+  FAR struct xgmac_driver_s *priv;
+  int ret;
+
+  if (lower == NULL || ts == NULL || ts->tv_sec < 0 ||
+      (uint64_t)ts->tv_sec > UINT32_MAX || ts->tv_nsec < 0 ||
+      ts->tv_nsec >= NSEC_PER_SEC)
+    {
+      return -EINVAL;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+
+  nxmutex_lock(&priv->ptplock);
+  ret = xgmac_ptp_load(priv, (uint32_t)ts->tv_sec, (uint32_t)ts->tv_nsec,
+                       MAC_TIMESTAMP_CONTROL_TSINIT);
+  nxmutex_unlock(&priv->ptplock);
+
+  return ret;
+}
+
+static int xgmac_ptp_getres(FAR struct ptp_lowerhalf_s *lower,
+                            FAR struct timespec *res)
+{
+  FAR struct xgmac_driver_s *priv;
+
+  if (lower == NULL || res == NULL)
+    {
+      return -EINVAL;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+  res->tv_sec  = 0;
+  res->tv_nsec = (priv->ptp_inc + PTP_SUBNS_MASK) >> PTP_SUBNS_SHIFT;
+
+  return OK;
+}
+
+static uint32_t xgmac_ptp_status(FAR struct xgmac_driver_s *priv)
+{
+  irqstate_t flags;
+  uint32_t status;
+
+  if (priv == NULL)
+    {
+      return 0;
+    }
+
+  flags  = enter_critical_section();
+  status = xgmac_read(priv->base + MAC_TIMESTAMP_STATUS);
+  priv->ptp_tsstatus |= status & (MAC_TIMESTAMP_STATUS_TSTARGT0 |
+                                  MAC_TIMESTAMP_STATUS_TSTRGTERR0);
+  leave_critical_section(flags);
+
+  return status;
+}
+
+static bool xgmac_ptp_classify(FAR const uint8_t *frame, unsigned int len,
+                               FAR uint8_t *msgtype, FAR uint16_t *seqid)
+{
+  unsigned int off;
+  uint16_t type;
+  uint16_t dport;
+  bool udp;
+
+  if (frame == NULL || msgtype == NULL || seqid == NULL ||
+      len < ETH_TYPE_OFF + ETH_TYPE_LEN)
+    {
+      return false;
+    }
+
+  off  = ETH_TYPE_OFF;
+  type = (frame[off] << BYTE_SHIFT) | frame[off + 1];
+  off += ETH_TYPE_LEN;
+
+  if (type == ETHERTYPE_VLAN)
+    {
+      if (len < off + VLAN_TAG_LEN)
+        {
+          return false;
+        }
+
+      type = (frame[off + ETH_TYPE_LEN] << BYTE_SHIFT) |
+             frame[off + ETH_TYPE_LEN + 1];
+      off += VLAN_TAG_LEN;
+    }
+
+  udp = false;
+
+  if (type == ETHERTYPE_IP)
+    {
+      if (len < off + IPV4_MIN_LEN ||
+          frame[off + IPV4_PROTO_OFF] != IPPROTO_UDP)
+        {
+          return false;
+        }
+
+      off += (frame[off] & IPV4_IHL_MASK) * IPV4_IHL_UNIT;
+      udp  = true;
+    }
+  else if (type == ETHERTYPE_IPV6)
+    {
+      if (len < off + IPV6_HDR_LEN ||
+          frame[off + IPV6_NEXT_OFF] != IPPROTO_UDP)
+        {
+          return false;
+        }
+
+      off += IPV6_HDR_LEN;
+      udp  = true;
+    }
+  else if (type != ETHERTYPE_PTP)
+    {
+      return false;
+    }
+
+  if (udp)
+    {
+      if (len < off + UDP_HDR_LEN)
+        {
+          return false;
+        }
+
+      dport = (frame[off + UDP_DPORT_OFF] << BYTE_SHIFT) |
+              frame[off + UDP_DPORT_OFF + 1];
+      if (dport != PTP_EVENT_PORT)
+        {
+          return false;
+        }
+
+      off += UDP_HDR_LEN;
+    }
+
+  if (len < off + PTP_HDR_LEN ||
+      (frame[off] & PTP_MSGTYPE_MASK) >= PTP_MSG_EVENT_END)
+    {
+      return false;
+    }
+
+  *msgtype = frame[off] & PTP_MSGTYPE_MASK;
+  *seqid   = (frame[off + PTP_SEQID_OFF] << BYTE_SHIFT) |
+             frame[off + PTP_SEQID_OFF + 1];
+
+  return true;
+}
+
+#ifdef CONFIG_DWXGMAC_QOS
+static void xgmac_ptp_txstore(FAR struct xgmac_driver_s *priv,
+                              uint8_t msgtype, uint16_t seqid,
+                              uint32_t sec, uint32_t nsec)
+{
+  FAR struct ptp_txts_s *done;
+  irqstate_t flags;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+
+  done                  = &priv->ptp_txdone[priv->ptp_txdone_next];
+  done->msgtype         = msgtype;
+  done->seqid           = seqid;
+  done->ts.tv_sec       = sec;
+  done->ts.tv_nsec      = nsec & MAC_SYSTEM_TIME_NANOSECONDS_TSSS;
+  priv->ptp_txdone_next = (priv->ptp_txdone_next + 1) %
+                          DWXGMAC_PTP_TXTS_DEPTH;
+
+  leave_critical_section(flags);
+}
+#else
+static void xgmac_ptp_txdrain(FAR struct xgmac_driver_s *priv)
+{
+  FAR struct ptp_txts_s *done;
+  irqstate_t flags;
+  uint32_t nsec;
+  uint32_t sec;
+  int i;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+
+  for (i = 0; i < PTP_TXTS_FIFO_MAX &&
+       (xgmac_ptp_status(priv) & MAC_TIMESTAMP_STATUS_TXTSC) != 0; i++)
+    {
+      nsec = xgmac_read(priv->base + MAC_TX_TIMESTAMP_STATUS_NANOSECONDS);
+      sec  = xgmac_read(priv->base + MAC_TX_TIMESTAMP_STATUS_SECONDS);
+
+      if (priv->ptp_txq_cnt == 0)
+        {
+          continue;
+        }
+
+      done  = &priv->ptp_txdone[priv->ptp_txdone_next];
+      *done = priv->ptp_txq[priv->ptp_txq_head];
+      priv->ptp_txq_head = (priv->ptp_txq_head + 1) %
+                           DWXGMAC_PTP_TXTS_DEPTH;
+      priv->ptp_txq_cnt--;
+
+      if ((nsec & MAC_TX_TIMESTAMP_STATUS_NANOSECONDS_TXTSSMIS) != 0)
+        {
+          done->msgtype = PTP_MSG_NONE;
+          continue;
+        }
+
+      done->ts.tv_sec  = sec;
+      done->ts.tv_nsec = nsec & MAC_TX_TIMESTAMP_STATUS_NANOSECONDS_TXTSSLO;
+      priv->ptp_txdone_next = (priv->ptp_txdone_next + 1) %
+                              DWXGMAC_PTP_TXTS_DEPTH;
+    }
+
+  leave_critical_section(flags);
+}
+
+static void xgmac_ptp_txqueue(FAR struct xgmac_driver_s *priv,
+                              uint8_t msgtype, uint16_t seqid)
+{
+  FAR struct ptp_txts_s *entry;
+  irqstate_t flags;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+
+  if (priv->ptp_txq_cnt == DWXGMAC_PTP_TXTS_DEPTH)
+    {
+      priv->ptp_txq_head = (priv->ptp_txq_head + 1) %
+                           DWXGMAC_PTP_TXTS_DEPTH;
+      priv->ptp_txq_cnt--;
+    }
+
+  entry = &priv->ptp_txq[(priv->ptp_txq_head + priv->ptp_txq_cnt) %
+                         DWXGMAC_PTP_TXTS_DEPTH];
+  entry->msgtype    = msgtype;
+  entry->seqid      = seqid;
+  entry->ts.tv_sec  = 0;
+  entry->ts.tv_nsec = 0;
+  priv->ptp_txq_cnt++;
+
+  leave_critical_section(flags);
+}
+
+static void xgmac_ptp_txreset(FAR struct xgmac_driver_s *priv)
+{
+  irqstate_t flags;
+  int i;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  flags = enter_critical_section();
+
+  priv->ptp_txq_head = 0;
+  priv->ptp_txq_cnt  = 0;
+
+  for (i = 0; i < PTP_TXTS_FIFO_MAX &&
+       (xgmac_ptp_status(priv) & MAC_TIMESTAMP_STATUS_TXTSC) != 0; i++)
+    {
+      xgmac_read(priv->base + MAC_TX_TIMESTAMP_STATUS_NANOSECONDS);
+      xgmac_read(priv->base + MAC_TX_TIMESTAMP_STATUS_SECONDS);
+    }
+
+  leave_critical_section(flags);
+}
+#endif
+
+static int xgmac_ptp_gettxts(FAR struct xgmac_driver_s *priv,
+                             FAR struct ptp_txts_s *req)
+{
+  FAR struct ptp_txts_s *entry;
+  irqstate_t flags;
+  int ret;
+  int i;
+
+  if (priv == NULL || req == NULL || req->msgtype > PTP_MSGTYPE_MASK)
+    {
+      return -EINVAL;
+    }
+
+#ifndef CONFIG_DWXGMAC_QOS
+  xgmac_ptp_txdrain(priv);
+#endif
+
+  ret   = -EAGAIN;
+  flags = enter_critical_section();
+
+  for (i = 0; i < DWXGMAC_PTP_TXTS_DEPTH; i++)
+    {
+      entry = &priv->ptp_txdone[i];
+      if (entry->msgtype == req->msgtype && entry->seqid == req->seqid)
+        {
+          req->ts        = entry->ts;
+          entry->msgtype = PTP_MSG_NONE;
+          ret            = OK;
+          break;
+        }
+    }
+
+  leave_critical_section(flags);
+
+  return ret;
+}
+
+static int xgmac_ptp_pps(FAR struct xgmac_driver_s *priv, bool enable)
+{
+  struct timespec now;
+  irqstate_t flags;
+  uint32_t interval;
+  uint32_t ctrl;
+  int ret;
+
+  if (priv == NULL)
+    {
+      return -EINVAL;
+    }
+
+  ctrl = MAC_PPS_CONTROL_PPSEN0 |
+         FIELD_PREP(MAC_PPS_CONTROL_TRGTMODSEL0, PTP_PPS_TRGT_PPS);
+  ret  = OK;
+
+  nxmutex_lock(&priv->ptplock);
+
+  if ((xgmac_read(priv->base + MAC_PPS_CONTROL) &
+       MAC_PPS_CONTROL_PPSCTRL0_PPSCMD0) != 0)
+    {
+      ret = -EBUSY;
+    }
+  else if (!enable)
+    {
+      xgmac_write(ctrl | FIELD_PREP(MAC_PPS_CONTROL_PPSCTRL0_PPSCMD0,
+                                    PTP_PPS_CMD_STOP),
+                  priv->base + MAC_PPS_CONTROL);
+      priv->ptp_pps = false;
+    }
+  else if ((xgmac_read(priv->base + MAC_PPS0_TARGET_TIME_NANOSECONDS) &
+            MAC_PPS0_TARGET_TIME_NANOSECONDS_TRGTBUSY0) != 0)
+    {
+      ret = -EBUSY;
+    }
+  else
+    {
+      interval = (uint32_t)(((uint64_t)NSEC_PER_SEC << PTP_SUBNS_SHIFT) /
+                            priv->ptp_inc);
+      xgmac_ptp_read(priv, &now);
+      flags = enter_critical_section();
+      xgmac_ptp_status(priv);
+      priv->ptp_tsstatus = 0;
+      leave_critical_section(flags);
+
+      xgmac_write(interval - 1, priv->base + MAC_PPS0_INTERVAL);
+      xgmac_write(interval / PTP_PPS_HALF - 1, priv->base + MAC_PPS0_WIDTH);
+      xgmac_write((uint32_t)now.tv_sec + PTP_PPS_START_SEC,
+                  priv->base + MAC_PPS0_TARGET_TIME_SECONDS);
+      xgmac_write(0, priv->base + MAC_PPS0_TARGET_TIME_NANOSECONDS);
+      xgmac_write(ctrl | FIELD_PREP(MAC_PPS_CONTROL_PPSCTRL0_PPSCMD0,
+                                    PTP_PPS_CMD_START),
+                  priv->base + MAC_PPS_CONTROL);
+      priv->ptp_pps = true;
+    }
+
+  nxmutex_unlock(&priv->ptplock);
+
+  return ret;
+}
+
+static int xgmac_ptp_getpps(FAR struct xgmac_driver_s *priv,
+                            FAR struct ptp_pps_status_s *st)
+{
+  if (priv == NULL || st == NULL)
+    {
+      return -EINVAL;
+    }
+
+  xgmac_ptp_status(priv);
+
+  st->enabled = priv->ptp_pps;
+  st->busy    = (xgmac_read(priv->base + MAC_PPS0_TARGET_TIME_NANOSECONDS) &
+                 MAC_PPS0_TARGET_TIME_NANOSECONDS_TRGTBUSY0) != 0;
+  st->started = (priv->ptp_tsstatus & MAC_TIMESTAMP_STATUS_TSTARGT0) != 0;
+  st->error   = (priv->ptp_tsstatus & MAC_TIMESTAMP_STATUS_TSTRGTERR0) != 0;
+
+  return OK;
+}
+
+static int xgmac_ptp_control(FAR struct ptp_lowerhalf_s *lower, int cmd,
+                             unsigned long arg)
+{
+  FAR struct xgmac_driver_s *priv;
+
+  if (lower == NULL)
+    {
+      return -EINVAL;
+    }
+
+  priv = xgmac_ptp_priv(lower);
+
+  switch (cmd)
+    {
+      case PTP_CLOCK_GETTXTS:
+        return xgmac_ptp_gettxts(priv,
+                                 (FAR struct ptp_txts_s *)(uintptr_t)arg);
+
+      case PTP_ENABLE_PPS:
+        return xgmac_ptp_pps(priv, arg != 0);
+
+      case PTP_CLOCK_GETPPS:
+        return xgmac_ptp_getpps(priv,
+                 (FAR struct ptp_pps_status_s *)(uintptr_t)arg);
+
+      default:
+        return -ENOTTY;
+    }
+}
+
+static const struct ptp_ops_s g_xgmac_ptp_ops =
+{
+  .adjfine  = xgmac_ptp_adjfine,
+  .adjphase = xgmac_ptp_adjphase,
+  .adjtime  = xgmac_ptp_adjtime,
+  .gettime  = xgmac_ptp_gettime,
+  .settime  = xgmac_ptp_settime,
+  .getres   = xgmac_ptp_getres,
+  .control  = xgmac_ptp_control,
+};
+
+static int xgmac_ptp_init(FAR struct xgmac_driver_s *priv, int intf)
+{
+  struct timespec now;
+  uint64_t rate;
+  uint32_t cycles;
+  uint32_t inc;
+  uint32_t n;
+  int ret;
+  int i;
+
+  if (priv == NULL)
+    {
+      return -EINVAL;
+    }
+
+  priv->ptp_ok = false;
+  cycles       = PTP_INC_CYCLES_MIN;
+
+  for (n = PTP_INC_CYCLES_MIN; n <= PTP_INC_CYCLES_MAX; n++)
+    {
+      if (((uint64_t)n * NSEC_PER_SEC) % PTP_CLK_HZ == 0 &&
+          ((uint64_t)n * NSEC_PER_SEC) / PTP_CLK_HZ <= PTP_SSINC_MAX)
+        {
+          cycles = n;
+          break;
+        }
+    }
+
+  inc  = (uint32_t)(((uint64_t)cycles * NSEC_PER_SEC <<
+                     PTP_SUBNS_SHIFT) / PTP_CLK_HZ);
+  rate = ((uint64_t)NSEC_PER_SEC << PTP_RATE_SHIFT) / PTP_CLK_HZ;
+
+  priv->ptp_addend = (uint32_t)((rate << PTP_ADDEND_SHIFT) / inc);
+  priv->ptp_inc    = inc;
+  priv->ptp.ops    = &g_xgmac_ptp_ops;
+  nxmutex_init(&priv->ptplock);
+
+  for (i = 0; i < DWXGMAC_PTP_TXTS_DEPTH; i++)
+    {
+      priv->ptp_txdone[i].msgtype = PTP_MSG_NONE;
+    }
+
+  xgmac_write(PTP_TSCTRL, priv->base + MAC_TIMESTAMP_CONTROL);
+  xgmac_write(FIELD_PREP(MAC_SUB_SECOND_INCREMENT_SSINC,
+                         inc >> PTP_SUBNS_SHIFT) |
+              FIELD_PREP(MAC_SUB_SECOND_INCREMENT_SNSINC,
+                         inc & PTP_SUBNS_MASK),
+              priv->base + MAC_SUB_SECOND_INCREMENT);
+  xgmac_write(priv->ptp_addend, priv->base + MAC_TIMESTAMP_ADDEND);
+
+  ret = xgmac_ptp_cmd(priv, MAC_TIMESTAMP_CONTROL_TSADDREG);
+  if (ret == OK)
+    {
+      clock_gettime(CLOCK_REALTIME, &now);
+      ret = xgmac_ptp_load(priv, (uint32_t)now.tv_sec,
+                           (uint32_t)now.tv_nsec,
+                           MAC_TIMESTAMP_CONTROL_TSINIT);
+    }
+
+  if (ret == OK)
+    {
+      ret = ptp_clock_register(&priv->ptp, PTP_MAX_ADJ_PPB, intf);
+    }
+
+  if (ret < 0)
+    {
+      xgmac_write(0, priv->base + MAC_TIMESTAMP_CONTROL);
+      nxmutex_destroy(&priv->ptplock);
+
+      return ret;
+    }
+
+  priv->ptp_ok = true;
+
+  return OK;
+}
+
+#ifdef CONFIG_NET_TIMESTAMP
+static void xgmac_ptp_rxstamp(FAR struct xgmac_driver_s *priv, uint8_t ch,
+                              bool cda)
+{
+  const struct eth_dwmac_dma_ch_config *dcfg;
+  struct eth_dwmac_dma_rx_ch_data *d;
+  FAR struct eth_dwmac_dma_desc *ctx;
+  FAR struct timespec *ts;
+  uint32_t status;
+
+  if (priv == NULL)
+    {
+      return;
+    }
+
+  dcfg = &priv->config->dwmac.dma_rx[ch];
+  d    = &priv->data->dwmac.dma_rx[ch];
+  ctx  = &dcfg->descs[d->head];
+  ts   = &priv->dev.netdev.d_rxtime;
+
+  if (!cda)
+    {
+      xgmac_ptp_read(priv, ts);
+
+      return;
+    }
+
+  if (eth_dwmac_rdes_own(ctx) || !eth_dwmac_rdes_context(ctx))
+    {
+      xgmac_ptp_read(priv, ts);
+
+      return;
+    }
+
+  UP_DMB();
+
+  status = ctx->des3;
+
+  if ((status & RDES3_CTX_TSA) == RDES3_CTX_TSA &&
+      (status & RDES3_CTX_TSD) == 0 &&
+      (ctx->des0 != PTP_TS_CORRUPT || ctx->des1 != PTP_TS_CORRUPT))
+    {
+      ts->tv_sec  = ctx->des1;
+      ts->tv_nsec = ctx->des0;
+    }
+  else
+    {
+      xgmac_ptp_read(priv, ts);
+    }
+
+  eth_dwmac_rdes_rd_set(ctx,
+    (uintptr_t)netpkt_getdata(&priv->dev, d->pkt[d->head]));
+
+  d->head = (d->head + 1) % dcfg->descs_count;
+  eth_dwmac_dma_rx_set_tail(priv, ch);
+}
+#endif
+#endif
 
 /* Pick the TX DMA channel for one frame.  Each channel drains the MTL
  * TX queue of the same number.  The VLAN device inserts the 802.1Q tag
@@ -459,12 +1320,33 @@ static int dwxgmac_transmit(FAR struct netdev_lowerhalf_s *dev,
   unsigned int len;
   uint16_t next;
   uint8_t ch;
+  bool tsreq;
+#ifdef CONFIG_NET_DWXGMAC_PTP
+  uint16_t seqid;
+  uint8_t msgtype;
+#endif
 
   len = netpkt_getdatalen(dev, pkt);
   if (len == 0 || len > PKTBUF_SZ)
     return -EINVAL;
 
-  ch   = xgmac_txch_select(priv, pkt, len);
+  ch    = xgmac_txch_select(priv, pkt, len);
+  tsreq = false;
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+  msgtype = PTP_MSG_NONE;
+  seqid   = 0;
+  tsreq   = priv->ptp_ok &&
+            xgmac_ptp_classify(netpkt_getdata(dev, pkt), len, &msgtype,
+                               &seqid);
+#  ifndef CONFIG_DWXGMAC_QOS
+  if (tsreq)
+    {
+      ch = 0;
+    }
+#  endif
+#endif
+
   td   = &priv->data->dwmac.dma_tx[ch];
   dcfg = &cfg->dma_tx[ch];
 
@@ -485,10 +1367,24 @@ static int dwxgmac_transmit(FAR struct netdev_lowerhalf_s *dev,
 
   eth_dwmac_tdes_rd_set_buffer(tdes, netpkt_getdata(dev, pkt), len);
   UP_DSB();
-  eth_dwmac_tdes_rd_set(tdes, true, true, len, priv->txcoe, false);
+  eth_dwmac_tdes_rd_set(tdes, true, true, len, priv->txcoe, tsreq);
   UP_DSB();
 
   td->pkt[td->tail] = pkt;
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+#  ifdef CONFIG_DWXGMAC_QOS
+  td->ptp_msgtype[td->tail] = tsreq ? msgtype : PTP_MSG_NONE;
+  td->ptp_seqid[td->tail]   = seqid;
+#  else
+  if (tsreq)
+    {
+      xgmac_ptp_txdrain(priv);
+      xgmac_ptp_txqueue(priv, msgtype, seqid);
+    }
+#  endif
+#endif
+
   td->tail = next;
 
   eth_dwmac_dma_tx_set_tail(priv, ch);
@@ -505,6 +1401,7 @@ static FAR netpkt_t *dwxgmac_receive(FAR struct netdev_lowerhalf_s *dev)
   uint8_t nch = priv->config->dwmac.dma_rx_channel;
   uint8_t ch;
   uint8_t i;
+  bool cda;
 
   /* Each call hands up one frame, so always starting the search at channel
    * zero lets a busy channel keep the others waiting: with one VLAN per
@@ -531,6 +1428,31 @@ static FAR netpkt_t *dwxgmac_receive(FAR struct netdev_lowerhalf_s *dev)
 
           if (eth_dwmac_rdes_own(desc))
             break;
+
+          if (eth_dwmac_rdes_context(desc))
+            {
+              eth_dwmac_rdes_rd_set(desc,
+                (uintptr_t)netpkt_getdata(dev, d->pkt[d->head]));
+
+              d->head = (d->head + 1) % dcfg->descs_count;
+              eth_dwmac_dma_rx_set_tail(priv, ch);
+              continue;
+            }
+
+          cda  = eth_dwmac_rdes_cda(desc);
+
+#if defined(CONFIG_NET_DWXGMAC_PTP) && defined(CONFIG_NET_TIMESTAMP)
+          if (cda && priv->ptp_rxdefer < PTP_RX_DEFER_MAX &&
+              eth_dwmac_rdes_own(
+                &dcfg->descs[(d->head + 1) % dcfg->descs_count]))
+            {
+              priv->ptp_rxdefer++;
+              netdev_lower_rxready(dev);
+              break;
+            }
+
+          priv->ptp_rxdefer = 0;
+#endif
 
           good = eth_dwmac_rdes_last(desc) &&
                  !eth_dwmac_rdes_desc_error(desc) &&
@@ -562,6 +1484,12 @@ static FAR netpkt_t *dwxgmac_receive(FAR struct netdev_lowerhalf_s *dev)
           d->head = (d->head + 1) % dcfg->descs_count;
           d->tail = dcfg->descs_count;
           eth_dwmac_dma_rx_set_tail(priv, ch);
+
+#if defined(CONFIG_NET_DWXGMAC_PTP) && defined(CONFIG_NET_TIMESTAMP)
+          xgmac_ptp_rxstamp(priv, ch, cda);
+#else
+          UNUSED(cda);
+#endif
 
           if (pkt == NULL)
             {
@@ -606,6 +1534,10 @@ static void xgmac_dma_tx_process(FAR struct xgmac_driver_s *priv, uint8_t ch)
   const struct eth_dwmac_dma_ch_config *dcfg = &priv->config->dwmac.dma_tx[ch];
   struct eth_dwmac_dma_tx_ch_data *td = &priv->data->dwmac.dma_tx[ch];
   bool freed = false;
+#if defined(CONFIG_NET_DWXGMAC_PTP) && defined(CONFIG_DWXGMAC_QOS)
+  uint32_t sec;
+  uint32_t nsec;
+#endif
 
   eth_dwmac_dma_tx_clear_irq(priv, ch);
 
@@ -621,6 +1553,18 @@ static void xgmac_dma_tx_process(FAR struct xgmac_driver_s *priv, uint8_t ch)
           nerr("TX DMA error ch%d\n", ch);
           NETDEV_TXERRORS(&priv->dev.netdev);
         }
+
+#if defined(CONFIG_NET_DWXGMAC_PTP) && defined(CONFIG_DWXGMAC_QOS)
+      if (td->ptp_msgtype[td->head] != PTP_MSG_NONE &&
+          eth_dwmac_tdes_has_ts(desc))
+        {
+          eth_dwmac_tdes_ts(desc, &sec, &nsec);
+          xgmac_ptp_txstore(priv, td->ptp_msgtype[td->head],
+                            td->ptp_seqid[td->head], sec, nsec);
+        }
+
+      td->ptp_msgtype[td->head] = PTP_MSG_NONE;
+#endif
 
       if (td->pkt[td->head] != NULL)
         {
@@ -919,6 +1863,14 @@ int xgmac_initialize(int intf)
   mtl_init(priv);
   mac_init(priv);
 
+#ifdef CONFIG_NET_DWXGMAC_PTP
+  ret = xgmac_ptp_init(priv, intf);
+  if (ret < 0)
+    {
+      nerr("PTP clock init failed: %d\n", ret);
+    }
+#endif
+
   xgmac_generate_mac(priv->dev.netdev.d_mac.ether.ether_addr_octet);
   eth_dwmac_set_mac_addr(priv, 0,
                          priv->dev.netdev.d_mac.ether.ether_addr_octet);
@@ -927,7 +1879,17 @@ int xgmac_initialize(int intf)
     {
       ret = irq_attach(priv->irq, dwxgmac_mac_isr, (void *)intf);
       if (ret < 0)
-        return ret;
+        {
+#ifdef CONFIG_NET_DWXGMAC_PTP
+          if (priv->ptp_ok)
+            {
+              ptp_clock_unregister(&priv->ptp, intf);
+              priv->ptp_ok = false;
+            }
+#endif
+
+          return ret;
+        }
     }
 
   ret = netdev_lower_register(&priv->dev, NET_LL_ETHERNET);
@@ -935,6 +1897,14 @@ int xgmac_initialize(int intf)
     {
       if (priv->irq)
         irq_detach(priv->irq);
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+      if (priv->ptp_ok)
+        {
+          ptp_clock_unregister(&priv->ptp, intf);
+          priv->ptp_ok = false;
+        }
+#endif
 
       return ret;
     }

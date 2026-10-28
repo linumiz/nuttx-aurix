@@ -178,6 +178,19 @@ static inline bool eth_dwmac_rdes_context(void *d)
   return ((struct eth_qos_rdes_wb *)d)->rdes3.ctxt == 1;
 }
 
+static inline bool eth_dwmac_rdes_cda(void *d)
+{
+  struct eth_qos_rdes_wb *wb = d;
+
+  if (wb == NULL)
+    {
+      return false;
+    }
+
+  return wb->rdes3.ld == 1 && wb->rdes3.rs1v == 1 && wb->rdes1.tsa == 1 &&
+         wb->rdes1.td == 0;
+}
+
 static inline bool eth_dwmac_rdes_pkt_error(void *d)
 {
   struct eth_qos_rdes_wb *wb = d;
@@ -221,6 +234,20 @@ static inline bool eth_dwmac_tdes_has_ts(void *d)
 {
   return ((struct eth_qos_tdes_wb *)d)->tdes3.ld &&
          ((struct eth_qos_tdes_wb *)d)->tdes3.ttss;
+}
+
+static inline void eth_dwmac_tdes_ts(void *d, FAR uint32_t *sec,
+                                     FAR uint32_t *nsec)
+{
+  struct eth_qos_tdes_wb *wb = d;
+
+  if (wb == NULL || sec == NULL || nsec == NULL)
+    {
+      return;
+    }
+
+  *nsec = wb->tdes0.ttsl;
+  *sec  = wb->tdes1.ttsh;
 }
 
 /****************************************************************************

@@ -124,6 +124,16 @@ static inline bool eth_dwmac_rdes_context(void *d)
   return ((struct eth_xgmac_rdes_wb *)d)->rdes3.ctxt == 1;
 }
 
+static inline bool eth_dwmac_rdes_cda(void *d)
+{
+  if (d == NULL)
+    {
+      return false;
+    }
+
+  return ((struct eth_xgmac_rdes_wb *)d)->rdes3.cda == 1;
+}
+
 static inline bool eth_dwmac_rdes_pkt_error(void *d)
 {
   struct eth_xgmac_rdes_wb *wb = d;

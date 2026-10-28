@@ -104,6 +104,33 @@ config NET_DWXGMAC_MAC_LOOPBACK
 		frame back into its own receive path, bypassing the MII/RMII
 		PHY pads.  Use this only to isolate MAC vs. PHY/board issues.
 
+config NET_DWXGMAC_PTP
+	bool "IEEE 1588 PTP hardware clock"
+	default n
+	select PTP_CLOCK
+	select ARCH_HAVE_NETDEV_TIMESTAMP if NET_TIMESTAMP
+	---help---
+		Run the MAC system time from the PTP reference clock and
+		register it as /dev/ptpN, N being the interface number.  The
+		clock is set with clock_settime() and steered with
+		clock_adjtime() through the fine update addend.
+
+		With NET_TIMESTAMP the MAC also timestamps received SYNC and
+		Delay_Req messages, and SO_TIMESTAMPNS returns that time.  All
+		receive timestamps from this interface are in the PTP clock
+		time base, not CLOCK_REALTIME, so run ptpd with -p /dev/ptpN.
+		Frames the MAC does not timestamp carry the PTP clock time at
+		which the driver picked them up.
+
+config NET_DWXGMAC_PTP_CLOCK_HZ
+	int "PTP reference clock frequency in Hz"
+	default 150000000 if DWXGMAC_QOS
+	default 250000000
+	range 10000000 1000000000
+	depends on NET_DWXGMAC_PTP
+	---help---
+		Frequency of clk_ptp_ref_i.  On the AURIX GETH this is fGETH.
+
 config NET_DWXGMAC_DMA_SECTION_USE
 	bool "Place DMA descriptors and RX buffers in a custom linker section"
 	default n

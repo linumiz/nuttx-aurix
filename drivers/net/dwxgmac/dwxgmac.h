@@ -25,6 +25,11 @@
 #include <nuttx/wqueue.h>
 #include <nuttx/bits.h>
 
+#ifdef CONFIG_NET_DWXGMAC_PTP
+#  include <nuttx/timers/ptp_clock.h>
+#  define DWXGMAC_PTP_TXTS_DEPTH  8
+#endif
+
 struct eth_dwmac_dma_desc
 {
   uint32_t des0;
@@ -132,6 +137,10 @@ struct eth_dwmac_dma_tx_ch_data
   /* Packet in flight on each descriptor, freed on completion. */
 
   FAR netpkt_t *pkt[CONFIG_DWXGMAC_NUM_TX_DMA_DESCRIPTORS];
+#if defined(CONFIG_NET_DWXGMAC_PTP) && defined(CONFIG_DWXGMAC_QOS)
+  uint8_t ptp_msgtype[CONFIG_DWXGMAC_NUM_TX_DMA_DESCRIPTORS];
+  uint16_t ptp_seqid[CONFIG_DWXGMAC_NUM_TX_DMA_DESCRIPTORS];
+#endif
 };
 
 struct eth_dwmac_dma_rx_ch_data
@@ -234,6 +243,24 @@ struct xgmac_driver_s
   bool ifup;
   bool txcoe;
   uint8_t rxch;      /* RX channel to look at first, for fairness */
+
+#ifdef CONFIG_NET_DWXGMAC_PTP
+  struct ptp_lowerhalf_s ptp;
+  mutex_t ptplock;
+  uint32_t ptp_addend;
+  uint32_t ptp_inc;
+  uint32_t ptp_tsstatus;
+  struct ptp_txts_s ptp_txdone[DWXGMAC_PTP_TXTS_DEPTH];
+  uint8_t ptp_txdone_next;
+#  ifndef CONFIG_DWXGMAC_QOS
+  struct ptp_txts_s ptp_txq[DWXGMAC_PTP_TXTS_DEPTH];
+  uint8_t ptp_txq_head;
+  uint8_t ptp_txq_cnt;
+#  endif
+  bool ptp_pps;
+  bool ptp_ok;
+  uint8_t ptp_rxdefer;
+#endif
 };
 
 /* Size of one RX DMA buffer.  The DMA counts the 4 octet FCS against it
