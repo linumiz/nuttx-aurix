@@ -76,11 +76,84 @@ config TRICORE_UART1_ERIRQ
 
 endif
 
+menuconfig TRICORE_ASCLIN_SPI
+	bool "ASCLIN SPI master driver"
+	default n
+	depends on SPI
+	---help---
+		Polled SPI master driver built on the ASCLIN module
+		(FRAMECON.MODE = SPI).  ASCLIN SPI is master only, up to 16-bit
+		frames, MSB first, and shifts on the leading clock edge
+		(CPHA=1); only CPOL is selectable.
+
+		Pins and chip select are provided by the board through
+		board_aurix_setup_asclin_spi_pin() and
+		board_aurix_asclin_spi_select().  Each bus needs an ASCLIN that
+		is not used as UART or LIN.
+
+if TRICORE_ASCLIN_SPI
+
+config TRICORE_ASCLIN_SPI_FREQUENCY
+	int "Default ASCLIN SPI frequency (Hz)"
+	default 1000000
+	---help---
+		Frequency used until the first setfrequency() call.  The
+		maximum is fASCLINF / 4.
+
+config TRICORE_ASCLIN_SPI_LOOPBACK
+	bool "Enable internal loopback on ASCLIN SPI"
+	default n
+	---help---
+		Set IOCR.LB so TX is internally connected to RX.  Board pin
+		setup is skipped.  Useful for driver validation without
+		wiring.
+
+config TRICORE_ASCLIN_SPI_CHARDEV
+	bool "Register SPI character device"
+	default y
+	depends on SPI_DRIVER
+	---help---
+		Let the board register /dev/spiN through spi_register().
+
+config TC3X_ASCLIN1_SPI
+	bool "TC3x: ASCLIN1 as SPI bus 1"
+	default n
+	depends on ARCH_CHIP_FAMILY_TC3X
+
+config TC3X_ASCLIN2_SPI
+	bool "TC3x: ASCLIN2 as SPI bus 2"
+	default n
+	depends on ARCH_CHIP_FAMILY_TC3X
+
+config TC3X_ASCLIN3_SPI
+	bool "TC3x: ASCLIN3 as SPI bus 3"
+	default n
+	depends on ARCH_CHIP_FAMILY_TC3X
+
+config TC4X_ASCLIN3_SPI
+	bool "TC4x: ASCLIN3 as SPI bus 0 (mikroBUS pins)"
+	default y
+	depends on ARCH_CHIP_FAMILY_TC4X
+	---help---
+		Use ASCLIN3 for SPI bus 0.  On a3g-tc4d7-lite this is wired to
+		the mikroBUS connector SPI pins (verified against iLLD
+		IfxAsclin_PinMap_TC4Dx_BGA292_COM):
+
+		  MOSI: P15.6 (ASCLIN3.TX, ALT2)   - mikroBUS pin 6
+		  MISO: P15.7 (ASCLIN3.RXA)        - mikroBUS pin 5
+		  SCLK: P15.8 (ASCLIN3.SCLK, ALT6) - mikroBUS pin 4
+		  CS:   P14.7 (GPIO)               - mikroBUS pin 3
+
+		ASCLIN3 has no SLSO line on a header-accessible pin, so the board
+		drives CS as a plain GPIO via board_aurix_asclin_spi_select().
+
+endif # TRICORE_ASCLIN_SPI
+
 config TRICORE_ASCLINF_FREQUENCY
 	int "ASCLIN fASCLIN clock frequency (Hz)"
 	default 200000000 if ARCH_CHIP_FAMILY_TC4X
 	default 200000000 if ARCH_CHIP_FAMILY_TC3X
-	depends on TRICORE_UART0 || TRICORE_UART1 || TRICORE_LIN_SOCKET
+	depends on TRICORE_UART0 || TRICORE_UART1 || TRICORE_LIN_SOCKET || TRICORE_ASCLIN_SPI
 	---help---
 		ASCLIN baud generator source clock (fASCLIN), in Hz.
 

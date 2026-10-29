@@ -28,6 +28,10 @@ ifeq ($(CONFIG_TRICORE_LIN_SOCKET),y)
 CMN_CSRCS += tricore_lin_sock.c
 endif
 
+ifeq ($(CONFIG_TRICORE_ASCLIN_SPI),y)
+CMN_CSRCS += tricore_asclin_spi.c
+endif
+
 ifeq ($(CONFIG_DEV_GPIO),y)
 CMN_CSRCS += tricore_gpio_lower.c
 endif

@@ -37,10 +37,6 @@ if(CONFIG_TC4X_XSPI)
   endif()
 endif()
 
-if(CONFIG_TC4X_ASCLIN_SPI)
-  list(APPEND SRCS tc4x_asclin_spi.c)
-endif()
-
 if(CONFIG_TC4X_EGTM_PWM OR CONFIG_TC4X_EGTM_CAPTURE_LOWERHALF)
   list(APPEND SRCS tc4x_egtm.c)
 endif()

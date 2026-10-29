@@ -50,4 +50,8 @@ if(CONFIG_TC3X_QSPI OR CONFIG_TC4X_QSPI)
   list(APPEND SRCS aurix_qspi.c)
 endif()
 
+if(CONFIG_TRICORE_ASCLIN_SPI)
+  list(APPEND SRCS tricore_asclin_spi.c)
+endif()
+
 target_sources(arch PRIVATE ${SRCS})
