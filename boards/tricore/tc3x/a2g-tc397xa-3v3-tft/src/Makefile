@@ -46,4 +46,8 @@ ifeq ($(CONFIG_TC3X_QSPI),y)
 CSRCS += tc397_qspi.c
 endif
 
+ifeq ($(CONFIG_TRICORE_ASCLIN_SPI),y)
+CSRCS += tc397_asclin_spi.c
+endif
+
 include $(TOPDIR)/boards/Board.mk

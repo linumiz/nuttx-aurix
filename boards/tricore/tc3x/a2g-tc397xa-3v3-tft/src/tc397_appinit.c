@@ -20,23 +20,36 @@
  *
  ****************************************************************************/
 
+/****************************************************************************
+ * Included Files
+ ****************************************************************************/
 
 #include <nuttx/config.h>
+
+#include <sys/param.h>
 #include <debug.h>
 #include <errno.h>
-#include "tricore_gpio.h"
 
 #ifdef CONFIG_USERLED_LOWER
 #  include <nuttx/leds/userled.h>
 #endif
 
-#ifdef CONFIG_TC3X_I2C
-#include "tc397_i2c.h"
-#endif
-
 #ifdef CONFIG_TRICORE_FLASH_MTD
 #  include <nuttx/mtd/mtd.h>
 #  include <nuttx/drivers/drivers.h>
+#endif
+
+#include "tricore_gpio.h"
+
+#ifdef CONFIG_TC3X_I2C
+#  include "tc397_i2c.h"
+#endif
+
+/****************************************************************************
+ * Public Function Prototypes
+ ****************************************************************************/
+
+#ifdef CONFIG_TRICORE_FLASH_MTD
 struct mtd_dev_s *tricore_flash_initialize(void);
 #endif
 
@@ -48,15 +61,37 @@ int mcmcan_board_initialize(void);
 int tc397_qspi_initialize(void);
 #endif
 
+#ifdef CONFIG_TC3X_ASCLIN3_SPI
+int tc397_asclin_spi_initialize(void);
+#endif
+
 #ifdef CONFIG_TC3X_WDT
 int tc3x_wdt_initialize(const char *devpath, int wdtid);
 #endif
 
+/****************************************************************************
+ * Private Data
+ ****************************************************************************/
+
+#ifdef CONFIG_BOARD_GPIO_TEST
+static const gpio_pinset_t g_test_gpio_pins[] =
+{
+  AURIX_GPIO(22, 0, GPIO_OUTPUT, GPIO_ALT0) | GPIO_OUTPUT_HIGH,
+  AURIX_GPIO(22, 2, GPIO_INPUT,  GPIO_PULL_UP),
+  AURIX_GPIO(22, 3, GPIO_INPUT,  GPIO_PULL_DOWN),
+};
+#endif
+
+/****************************************************************************
+ * Public Functions
+ ****************************************************************************/
 
 void board_aurix_setup_i2c_pin(int bus)
 {
-  gpio_pinset_t sclpin = AURIX_GPIO(15, 4, GPIO_PERIPH, GPIO_ALT6) | GPIO_OPEN_DRAIN;
-  gpio_pinset_t sdapin = AURIX_GPIO(15, 5, GPIO_PERIPH, GPIO_ALT6) | GPIO_OPEN_DRAIN;
+  gpio_pinset_t sclpin = AURIX_GPIO(15, 4, GPIO_PERIPH, GPIO_ALT6) |
+                         GPIO_OPEN_DRAIN;
+  gpio_pinset_t sdapin = AURIX_GPIO(15, 5, GPIO_PERIPH, GPIO_ALT6) |
+                         GPIO_OPEN_DRAIN;
 
   aurix_config_gpio(sclpin);
   aurix_config_gpio(sdapin);
@@ -73,16 +108,6 @@ void board_aurix_setup_serial_pin(int idx)
   aurix_config_gpio(AURIX_GPIO(14, 1, GPIO_INPUT, GPIO_PULL_UP));
 }
 
-#ifdef CONFIG_BOARD_GPIO_TEST
-
-static const gpio_pinset_t g_test_gpio_pins[] =
-{
-  AURIX_GPIO(22, 0, GPIO_OUTPUT, GPIO_ALT0) | GPIO_OUTPUT_HIGH,
-  AURIX_GPIO(22, 2, GPIO_INPUT,  GPIO_PULL_UP),
-  AURIX_GPIO(22, 3, GPIO_INPUT,  GPIO_PULL_DOWN),
-};
-#endif
-
 int board_app_initialize(uintptr_t arg)
 {
   return OK;
@@ -90,6 +115,12 @@ int board_app_initialize(uintptr_t arg)
 
 void board_late_initialize(void)
 {
+#ifdef CONFIG_TRICORE_FLASH_MTD
+  FAR struct mtd_dev_s *mtd;
+#endif
+#ifdef CONFIG_BOARD_GPIO_TEST
+  size_t i;
+#endif
   int ret;
 
 #ifdef CONFIG_TC3X_I2C
@@ -116,6 +147,14 @@ void board_late_initialize(void)
     }
 #endif
 
+#ifdef CONFIG_TC3X_ASCLIN3_SPI
+  ret = tc397_asclin_spi_initialize();
+  if (ret < 0)
+    {
+      _err("ASCLIN SPI init failed: %d\n", ret);
+    }
+#endif
+
 #ifdef CONFIG_TC3X_WDT
   ret = tc3x_wdt_initialize("/dev/watchdog0", 0);
   if (ret < 0)
@@ -125,30 +164,28 @@ void board_late_initialize(void)
 #endif
 
 #ifdef CONFIG_TRICORE_FLASH_MTD
-  {
-    struct mtd_dev_s *mtd = tricore_flash_initialize();
-    if (mtd == NULL)
-      {
-        _err("DFLASH MTD init failed\n");
-      }
-    else
-      {
-        ret = register_mtddriver("/dev/dflash0", mtd, 0666, NULL);
-        if (ret < 0)
-          {
-            _err("DFLASH MTD register failed: %d\n", ret);
-          }
-      }
-  }
+  mtd = tricore_flash_initialize();
+  if (mtd == NULL)
+    {
+      _err("DFLASH MTD init failed\n");
+    }
+  else
+    {
+      ret = register_mtddriver("/dev/dflash0", mtd, 0666, NULL);
+      if (ret < 0)
+        {
+          _err("DFLASH MTD register failed: %d\n", ret);
+        }
+    }
 #endif
 
 #ifdef CONFIG_BOARD_GPIO_TEST
-  for (size_t i = 0; i < sizeof(g_test_gpio_pins) / sizeof(g_test_gpio_pins[0]); i++)
+  for (i = 0; i < nitems(g_test_gpio_pins); i++)
     {
-      int gret = aurix_gpio_lower_register(g_test_gpio_pins[i], (int)i);
-      if (gret < 0)
+      ret = aurix_gpio_lower_register(g_test_gpio_pins[i], (int)i);
+      if (ret < 0)
         {
-          _err("GPIO /dev/gpio%zu register failed: %d\n", i, gret);
+          _err("GPIO /dev/gpio%zu register failed: %d\n", i, ret);
         }
     }
 #endif

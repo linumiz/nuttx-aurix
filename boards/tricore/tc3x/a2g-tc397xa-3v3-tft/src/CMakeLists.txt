@@ -51,4 +51,8 @@ if(CONFIG_TC3X_QSPI)
   list(APPEND SRCS tc397_qspi.c)
 endif()
 
+if(CONFIG_TRICORE_ASCLIN_SPI)
+  list(APPEND SRCS tc397_asclin_spi.c)
+endif()
+
 target_sources(board PRIVATE ${SRCS})
