@@ -277,4 +277,10 @@ struct xgmac_driver_s
 
 #define DWXGMAC_RX_BUFSZ  (((DWXGMAC_RX_FRAME_MAX) + 7) & ~7)
 
+/* Register accessors, provided by the architecture */
+
+uint32_t xgmac_read(uintptr_t reg);
+void xgmac_write(uint32_t value, uintptr_t reg);
+void xgmac_modreg(uint32_t value, uint32_t mask, uintptr_t reg);
+
 #endif /* ETHERNET_DWXGMAC_H */
