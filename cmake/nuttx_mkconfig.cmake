@@ -70,6 +70,12 @@ set(DEQUOTELIST
     "CONFIG_TTY_LAUNCH_ARGS" # Argument list of entry point from tty launch
     "CONFIG_BOARD_MEMORY_RANGE" # Memory range for board
     "CONFIG_FAKE_AUDIO_DEVICE_PARAMS" # Arguments for the fake audio device
+    "CONFIG_TRICORE_BMP_CPU0_ENTRYPOINT" # Entry point of the CPU0 task (BMP)
+    "CONFIG_TRICORE_BMP_CPU1_ENTRYPOINT" # Entry point of the CPU1 task (BMP)
+    "CONFIG_TRICORE_BMP_CPU2_ENTRYPOINT" # Entry point of the CPU2 task (BMP)
+    "CONFIG_TRICORE_BMP_CPU3_ENTRYPOINT" # Entry point of the CPU3 task (BMP)
+    "CONFIG_TRICORE_BMP_CPU4_ENTRYPOINT" # Entry point of the CPU4 task (BMP)
+    "CONFIG_TRICORE_BMP_CPU5_ENTRYPOINT" # Entry point of the CPU5 task (BMP)
     # NxWidgets/NxWM
     "CONFIG_NXWM_BACKGROUND_IMAGE" # Name of bitmap image class
     "CONFIG_NXWM_CALIBRATION_ICON" # Name of bitmap image class
