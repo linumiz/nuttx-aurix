@@ -181,3 +181,30 @@ void up_timer_initialize(void)
   stm_set_compare((uint32_t)g_last_count + (CYCLES_PER_TICK * 5));
   up_enable_irq(stm_irq);
 }
+
+void up_perf_init(FAR void *arg)
+{
+  UNUSED(arg);
+}
+
+clock_t up_perf_gettime(void)
+{
+  return (clock_t)stm_get_time64();
+}
+
+unsigned long up_perf_getfreq(void)
+{
+  return TRICORE_STM_FREQ;
+}
+
+void up_perf_convert(clock_t elapsed, FAR struct timespec *ts)
+{
+  if (ts == NULL)
+    {
+      return;
+    }
+
+  ts->tv_sec  = elapsed / TRICORE_STM_FREQ;
+  elapsed    -= (clock_t)ts->tv_sec * TRICORE_STM_FREQ;
+  ts->tv_nsec = elapsed * NSEC_PER_SEC / TRICORE_STM_FREQ;
+}
