@@ -5,6 +5,15 @@
 
 if ARCH_BOARD_A2G_TC375_LITE
 
+config TC375_CAN0_CPU
+	int "CPU that owns /dev/can0"
+	default 0
+	range 0 2
+	depends on SMP && CAN_MCAN
+	---help---
+		The CAN0 interrupt is routed to this CPU.  /dev/can0 is seen by
+		all CPUs; only its interrupt runs on this CPU.
+
 config TC375_BOARD_LATE_INIT
 	bool
 	default y

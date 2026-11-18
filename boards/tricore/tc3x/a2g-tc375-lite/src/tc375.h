@@ -56,6 +56,12 @@
 
 #define GPIO_NLEDS  2
 
+#ifdef CONFIG_TC375_CAN0_CPU
+#  define TC375_CAN0_CPU  CONFIG_TC375_CAN0_CPU
+#else
+#  define TC375_CAN0_CPU  0
+#endif
+
 /****************************************************************************
  * Public Types
  ****************************************************************************/

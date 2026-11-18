@@ -34,6 +34,7 @@
 
 #include "tricore_gpio.h"
 #include "tricore_mcmcan.h"
+#include "tc375.h"
 
 #define MCMCAN_BASE_ADDR             0xF0200000
 #define MCMCAN_NODE0_BASE_ADDR       0xF0208200
@@ -153,6 +154,11 @@ int mcmcan_board_initialize(void)
 #endif
 
   tc375_config_can_pins();
+
+#ifdef CONFIG_SMP
+  up_affinity_irq(MCMCAN_NODE0_IRQ_LINE0, (cpu_set_t)1 << TC375_CAN0_CPU);
+#endif
+
   err = mcmcan_module_init(&g_mcmcan_module);
   if (err != 0)
     {
