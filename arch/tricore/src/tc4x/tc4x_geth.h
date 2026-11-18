@@ -94,6 +94,8 @@ struct tc4x_geth_sigmux_s
   uint8_t crsdv;
 };
 
+#define TC4XX_ETH_DMA_CHANNELS       8
+
 int tc4x_xpcs0_sgmii_1g_init(void);
 int tc4x_xpcs1_sgmii_1g_init(void);
 int tc4x_geth_init(int intf, const struct tc4x_geth_sigmux_s *mux);

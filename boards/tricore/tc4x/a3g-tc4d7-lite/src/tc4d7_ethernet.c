@@ -37,6 +37,8 @@
 
 #include "tc4x_geth.h"
 #include "tricore_gpio.h"
+#include "tricore_bmp.h"
+#include "tc4d7_bmp.h"
 
 
 /* DP83825I PHY configuration */
@@ -261,14 +263,45 @@ static int tc4d7_init_phy(struct mdio_bus_s *mdio)
 
 
 
+#ifdef CONFIG_SMP
+static void tc4d7_eth_smp_grant(void)
+{
+  int cpu;
+  int i;
+
+  for (cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++)
+    {
+      tricore_bmp_grant(TC4XX_ETH_ACCEN_GBL_WRA, cpu);
+      tricore_bmp_grant(TC4XX_ETH_ACCEN_MAC0_WRA, cpu);
+      for (i = 0; i < TC4XX_ETH_DMA_CHANNELS; i++)
+        {
+          tricore_bmp_grant(TC4XX_ETH_ACCEN_CH_WRA(i), cpu);
+        }
+    }
+}
+#endif
+
 int tc4d7_ethernet_initialize(void)
 {
   int ret;
   struct mdio_bus_s *mdio;
 
+#ifdef CONFIG_SMP
+  up_affinity_irq(CONFIG_TRICORE_GETH_BRIDGE_IRQ,
+                  (cpu_set_t)1 << TC4D7_ETH0_CPU);
+#  if CONFIG_DWXGMAC_DMA_IRQ != 0
+  up_affinity_irq(CONFIG_DWXGMAC_DMA_IRQ, (cpu_set_t)1 << TC4D7_ETH0_CPU);
+#  endif
+#endif
+
   tc4d7_config_geth_pins();
 
   ret = tc4x_geth_init(0, &g_geth_sigmux);
+
+#ifdef CONFIG_SMP
+  tc4d7_eth_smp_grant();
+#endif
+
   if (ret < 0)
     {
       nerr("ERROR: xgmac_initialize failed: %d\n", ret);

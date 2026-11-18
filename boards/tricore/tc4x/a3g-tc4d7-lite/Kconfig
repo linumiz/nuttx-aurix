@@ -5,6 +5,24 @@
 
 if ARCH_BOARD_A3G_TC4D7_LITE
 
+config TC4D7_CAN0_CPU
+	int "CPU that owns /dev/can0 (MCMCAN0 node 1)"
+	default 0
+	range 0 5
+	depends on SMP && CAN_MCAN
+	---help---
+		The CAN0 interrupt is routed to this CPU.  /dev/can0 is seen by
+		all CPUs; only its interrupt runs on this CPU.
+
+config TC4D7_ETH0_CPU
+	int "CPU that owns eth0 (GETH)"
+	default 0
+	range 0 5
+	depends on SMP && TC4X_GETH
+	---help---
+		The GETH interrupts are routed to this CPU.  eth0 is seen by
+		all CPUs; only its interrupts run on this CPU.
+
 config BOARD_GPIO_TEST
 	bool "Register Port-22 GPIO pins for gpio_test"
 	default n

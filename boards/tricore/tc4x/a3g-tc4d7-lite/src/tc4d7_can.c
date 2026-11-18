@@ -35,6 +35,9 @@
 
 #include "tricore_gpio.h"
 #include "tricore_mcmcan.h"
+#include "tricore_internal.h"
+#include "tricore_bmp.h"
+#include "tc4d7_bmp.h"
 
 
 //TODO all in Kconfig
@@ -71,6 +74,18 @@
 #endif
 
 #define CONFIG_MCMCAN_NODE0_NPCR            0x2
+
+#define TC4D7_MCMCAN_ACCEN_WRA              (CONFIG_MCMCAN_BASE_ADDR + 0x30)
+#define TC4D7_MCMCAN_NODE_INDEX             1
+#define TC4D7_MCMCAN_NODE_ACCEN_WRA(i)      (CONFIG_MCMCAN_BASE_ADDR + \
+                                             0x100 + ((i) * 0x400))
+#define TC4D7_MCMCAN_NODE_STARTADR(i)       (CONFIG_MCMCAN_BASE_ADDR + \
+                                             0x120 + ((i) * 0x400))
+#define TC4D7_MCMCAN_NODE_ENDADR(i)         (CONFIG_MCMCAN_BASE_ADDR + \
+                                             0x124 + ((i) * 0x400))
+#define TC4D7_MCMCAN_NODES                  4
+#define TC4D7_MCMCAN_RAM_UNPROT_START       4
+#define TC4D7_MCMCAN_RAM_UNPROT_END         0
 
 static struct can_dev_s g_node0_candev;
 
@@ -154,11 +169,43 @@ static void tc4d7_config_can_pins(void)
 }
 
 
+#ifdef CONFIG_SMP
+static void tc4d7_can_grant(void)
+{
+  unsigned int cpu;
+  int i;
+
+  putreg32(0, CONFIG_MCMCAN_BASE_ADDR + MCMCAN_CLC);
+  getreg32(CONFIG_MCMCAN_BASE_ADDR + MCMCAN_CLC);
+
+  for (i = 0; i < TC4D7_MCMCAN_NODES; i++)
+    {
+      putreg32(TC4D7_MCMCAN_RAM_UNPROT_START,
+               TC4D7_MCMCAN_NODE_STARTADR(i));
+      putreg32(TC4D7_MCMCAN_RAM_UNPROT_END, TC4D7_MCMCAN_NODE_ENDADR(i));
+    }
+
+  for (cpu = 1; cpu < CONFIG_SMP_NCPUS; cpu++)
+    {
+      modreg32(TRICORE_BMP_TAGS(cpu), TRICORE_BMP_TAGS(cpu),
+               TC4D7_MCMCAN_ACCEN_WRA);
+      tricore_bmp_grant(TC4D7_MCMCAN_NODE_ACCEN_WRA(TC4D7_MCMCAN_NODE_INDEX),
+                        cpu);
+    }
+}
+#endif
+
 int mcmcan_board_initialize(void)
 {
   int err;
 
   tc4d7_config_can_pins();
+
+#ifdef CONFIG_SMP
+  tc4d7_can_grant();
+  up_affinity_irq(CONFIG_MCMCAN_NODE0_IRQ_LINE0,
+                  (cpu_set_t)1 << TC4D7_CAN0_CPU);
+#endif
 
   err = mcmcan_module_init(&g_mcmcan_module);
   if (err != 0)
