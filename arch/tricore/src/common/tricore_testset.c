@@ -40,7 +40,7 @@
  * previous value of *address is returned.
  */
 
-inline unsigned int tricore_cmpswap(unsigned int volatile *address,
+static inline unsigned int tricore_cmpswap(unsigned int volatile *address,
                                     unsigned int value,
                                     unsigned int condition)
 {
