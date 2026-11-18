@@ -211,6 +211,14 @@ int nx_pthread_create(pthread_trampoline_t trampoline, FAR pthread_t *thread,
       attr = &default_attr;
     }
 
+#ifdef CONFIG_BMP
+  if ((attr->affinity & ~SCHED_ALL_CPUS) != 0 ||
+      (attr->affinity & (attr->affinity - 1)) != 0)
+    {
+      return EINVAL;
+    }
+#endif
+
   /* Allocate a TCB for the new task. */
 
   ptcb = kmm_zalloc(sizeof(struct tcb_s) + sizeof(struct pthread_entry_s));
