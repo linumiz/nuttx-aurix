@@ -35,6 +35,7 @@
 #define TRICORE_ASCLIN_IRQ_BASE     172
 
 #define ASCLIN_CLC_OFFSET           0x000
+#define ASCLIN_ACCEN_WRA_OFFSET     0x040
 #define ASCLIN_OCS_OFFSET           0x004
 #define ASCLIN_ID_OFFSET            0x008
 #define ASCLIN_IOCR_OFFSET          0x100

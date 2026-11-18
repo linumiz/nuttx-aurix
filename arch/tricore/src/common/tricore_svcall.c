@@ -119,6 +119,12 @@ void tricore_svcall(volatile void *trap)
 
       g_running_tasks[this_cpu()] = this_task();
 
+#ifdef CONFIG_SMP
+      tricore_csa_switch_balance();
+#endif
+
+      restore_critical_section(this_task(), this_cpu());
+
       regs[REG_UPCXI] = (uintptr_t)up_current_regs();
 
       __asm__ __volatile__ ("isync" : : : "memory");

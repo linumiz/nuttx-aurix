@@ -21,6 +21,7 @@
  ****************************************************************************/
 
 #include <arch/arch.h>
+
 	.section .ivtab, "ax", %progbits
 	.globl  biv_vector
 	.type   biv_vector, %object
@@ -43,6 +44,12 @@ _isr_wrapper:
 
 	mfcr	%d15, TRICORE_CPU_CORE_ID
 	extr.u	%d15, %d15, 0, 3
+#if defined(CONFIG_ARCH_CHIP_FAMILY_TC3X)
+	jz	%d15, 1f
+	jeq	%d15, TRICORE_TC3X_CORE_ID_CPU5, 1f
+	add	%d15, 1
+1:
+#endif
 	madd	%d14, %d14, %d15, TRICORE_IR_LASR_TOS_STRIDE
 
 	mov.a	%a2, %d14

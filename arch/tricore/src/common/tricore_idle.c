@@ -46,6 +46,10 @@ void up_idle(void)
   board_autoled_off(LED_CPU);
 #endif
 
+#ifdef CONFIG_SMP
+  tricore_csa_balance();
+#endif
+
   __asm__ __volatile__ ("enable\n\twait" ::: "memory");
 #endif
 }

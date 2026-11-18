@@ -51,6 +51,15 @@
 #define TRICORE_CFG_SSW_PSW_DEFAULT     0x980
 #define TRICORE_CPU_CORE_ID_MASK GENMASK(2, 0)
 
+#define TRICORE_CPU_DCON1         0x9008
+#define TRICORE_CPU_DCON0         0x9040
+#define TRICORE_CPU_PCON1         0x9204
+#define TRICORE_CPU_PCON0         0x920c
+#define TRICORE_CPU_CACHE_ON      0
+#define TRICORE_CPU_PCON1_INV     3
+#define TRICORE_CPU_DCON1_INV     1
+#define TRICORE_TC3X_CORE_ID_CPU5 6
+
 /* Upper CSA */
 
 #define REG_UPCXI        0

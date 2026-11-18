@@ -148,6 +148,12 @@ uintptr_t *tricore_alloc_csa(uintptr_t pc, uintptr_t sp,
                              uintptr_t psw, bool irqsave);
 void tricore_reclaim_csa(uintptr_t pcxi);
 
+#ifdef CONFIG_SMP
+void tricore_csa_balance(void);
+void tricore_csa_switch_balance(void);
+void tricore_csa_reclaim_ipi(void);
+#endif
+
 /* Route a peripheral service request to the DMA instead of a CPU: the SRC
  * TOS selects the DMA service provider and SRPN selects the DMA channel the
  * request triggers.  Defined in tricore_irq.c.

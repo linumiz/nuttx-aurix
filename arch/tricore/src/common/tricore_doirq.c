@@ -110,6 +110,10 @@ void __attribute__((interrupt_handler)) tricore_isr_handler(int irq)
       g_running_tasks[this_cpu()] = running_task;
 
       TRICORE_MTCR(TRICORE_CPU_PCXI, (uintptr_t)up_current_regs());
+
+#ifdef CONFIG_SMP
+      tricore_csa_switch_balance();
+#endif
     }
 
   /* Set current_regs to NULL to indicate that we are no longer in an

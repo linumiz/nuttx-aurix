@@ -37,7 +37,6 @@
 #define NR_IRQS                     2048
 
 #define TRICORE_DEFAULT_IR_PRIO     255
-#define TRICORE_DEFAULT_IR_TOS      0
 
 #if defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
 #  define TRICORE_IR_INT_BASE       (0xf0030000 + CONFIG_TC4X_PERI_MMAP_OFFSET)
@@ -63,6 +62,7 @@
 
 #  define SRCR_TOS_SHIFT            12
 #  define SRCR_TOS_MASK             (0xf << SRCR_TOS_SHIFT)
+#  define SRCR_TOS_UNROUTED         0xf
 
 #  define SRCR_SRE                  BIT(23)
 #  define SRCR_SRR                  BIT(24)
@@ -85,6 +85,9 @@
 #  define SRCR_TOS_SHIFT            11
 #  define SRCR_TOS_MASK             (0x7 << SRCR_TOS_SHIFT)
 
+#  define TRICORE_IRQ_ROUTED_BITS   32
+#  define TRICORE_IRQ_ROUTED_WORDS  (NR_IRQS / TRICORE_IRQ_ROUTED_BITS)
+
 #  define SRCR_ECC_SHIFT            16
 #  define SRCR_ECC_MASK             (0x1f << SRCR_ECC_SHIFT)
 
@@ -104,6 +107,9 @@
 #  define TRICORE_IR_GET_TOS(coreid) ((coreid) == 0 ? 0 : (coreid) + 1)
 
 #endif
+
+#define SRCR_TOS_GET(regval) \
+  (((regval) & SRCR_TOS_MASK) >> SRCR_TOS_SHIFT)
 
 #define TRICORE_IR_LASR(tos) \
   (TRICORE_IR_INT_BASE + TRICORE_IR_LASR_OFFSET + \

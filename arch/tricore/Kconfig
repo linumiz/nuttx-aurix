@@ -29,6 +29,7 @@ config ARCH_CHIP_FAMILY_TC3X
 	select ARCH_HAVE_SETJMP
 	select ARCH_HAVE_RESET
 	select ARCH_HAVE_TESTSET
+	select ARCH_HAVE_MULTICPU if ARCH_TRICORE_CPU_COUNT > 1
 	select ARCH_SETJMP_H
 	select ARCH_HAVE_FPU
 	---help---
@@ -45,6 +46,7 @@ config ARCH_CHIP_FAMILY_TC4X
 	select ARCH_HAVE_SETJMP
 	select ARCH_HAVE_RESET
 	select ARCH_HAVE_TESTSET
+	select ARCH_HAVE_MULTICPU if ARCH_TRICORE_CPU_COUNT > 1
 	select ARCH_SETJMP_H
 	select ARCH_HAVE_FPU
 	---help---
@@ -125,5 +127,60 @@ config TRICORE_AMP_NUM_CPUS
 		Set to 1 (default) for plain single-CPU builds.  Set to 4
 		for the standard a3g-tc4d7-lite AMP setup that brings up
 		CPUs 0..3.
+
+if SMP
+
+config TRICORE_SMP_CACHE
+	bool "Enable the program and data caches of every CPU"
+	default y
+	---help---
+		All kernel data, heaps and stacks are in memory the data cache
+		never holds (DSPR and the non-cached 0xB segment), so only code
+		and constants in flash are cached and the CPUs stay coherent.
+
+config TRICORE_SMP_CSA_COUNT
+	int "Number of CSA frames of each secondary CPU"
+	default 512
+	---help---
+		CPU1..N build their context save area pool in their own DSPR,
+		followed by their interrupt stack and their idle stack.
+
+if BMP
+
+config TRICORE_BMP_CPU0_ENTRYPOINT
+	string "CPU0 application entry point"
+	default "nsh_main"
+
+config TRICORE_BMP_CPU1_ENTRYPOINT
+	string "CPU1 application entry point"
+	default "tricore_bmp_noapp_main"
+	---help---
+		The function of the task bound to CPU1.  The default,
+		tricore_bmp_noapp_main, returns at once: the CPU then runs only
+		the tasks other CPUs create on it and its pinned interrupts.
+
+config TRICORE_BMP_CPU2_ENTRYPOINT
+	string "CPU2 application entry point"
+	default "tricore_bmp_noapp_main"
+	depends on ARCH_TRICORE_CPU_COUNT > 2
+
+config TRICORE_BMP_CPU3_ENTRYPOINT
+	string "CPU3 application entry point"
+	default "tricore_bmp_noapp_main"
+	depends on ARCH_TRICORE_CPU_COUNT > 3
+
+config TRICORE_BMP_CPU4_ENTRYPOINT
+	string "CPU4 application entry point"
+	default "tricore_bmp_noapp_main"
+	depends on ARCH_TRICORE_CPU_COUNT > 4
+
+config TRICORE_BMP_CPU5_ENTRYPOINT
+	string "CPU5 application entry point"
+	default "tricore_bmp_noapp_main"
+	depends on ARCH_TRICORE_CPU_COUNT > 5
+
+endif # BMP
+
+endif # SMP
 
 endif # ARCH_TRICORE

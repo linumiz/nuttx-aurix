@@ -36,6 +36,10 @@
 
 #include "tricore_internal.h"
 
+#ifdef CONFIG_SMP
+#  include "sched/sched.h"
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -82,6 +86,13 @@ void up_initial_state(struct tcb_s *tcb)
 
       return;
     }
+
+#ifdef CONFIG_SMP
+  if (is_idle_task(tcb))
+    {
+      return;
+    }
+#endif
 
   xcp->regs = tricore_alloc_csa((uintptr_t)tcb->start,
                                 (uintptr_t)tcb->stack_base_ptr +

@@ -22,6 +22,10 @@
 
 #include <arch/arch.h>
 
+#ifdef CONFIG_SMP
+#  include "tricore_smp.h"
+#endif
+
 #define PSW_CDE         (1 << 7)
 #define PSW_GW          (1 << 8)
 #define PSW_IS          (1 << 9)
@@ -50,6 +54,21 @@
 	insert	\addr_reg, \tmp2, \tmp1, 0, 16
 .endm
 
+#ifdef CONFIG_TRICORE_SMP_CACHE
+.macro enable_caches
+	mov	%d15, TRICORE_CPU_PCON1_INV
+	mtcr	TRICORE_CPU_PCON1, %d15
+#ifdef CONFIG_ARCH_CHIP_FAMILY_TC4X
+	mov	%d15, TRICORE_CPU_DCON1_INV
+	mtcr	TRICORE_CPU_DCON1, %d15
+#endif
+	mov	%d15, TRICORE_CPU_CACHE_ON
+	mtcr	TRICORE_CPU_PCON0, %d15
+	mtcr	TRICORE_CPU_DCON0, %d15
+	isync
+.endm
+#endif
+
 	/* Reset Entry Point */
 	.section .start, "ax"
 	.global __start
@@ -67,6 +86,12 @@ __start_stage2:
 
 	/* Disable endinit protection */
 	jl	tricore_endinit_disable
+
+#ifdef CONFIG_SMP
+	mfcr	%d4, TRICORE_CPU_CORE_ID
+	extr.u	%d4, %d4, 0, 3
+	jnz	%d4, __start_secondary
+#endif
 
 	movh.a	%a10, hi:__PSRAM_USTACK
 	lea	%a10, [%a10], lo:__PSRAM_USTACK
@@ -164,6 +189,10 @@ csa_loop:
 	mtcr	TRICORE_CPU_LCX, %d15
 	isync
 
+#ifdef CONFIG_TRICORE_SMP_CACHE
+	enable_caches
+#endif
+
 	/* Re-enable endinit protection */
 	jl	tricore_endinit_enable
 	jl	tricore_safety_endinit_enable
@@ -212,3 +241,70 @@ skip_bss:
 	extr.u	%d4, %d4, 0, 3
 skip_clockconfig:
 	j	tricore_start
+
+#ifdef CONFIG_SMP
+	.type   __start_secondary, %function
+__start_secondary:
+	mov	%d12, TRICORE_SMP_DSPR_SEG_TOP
+	sub	%d12, %d12, %d4
+	sh	%d12, %d12, TRICORE_SMP_SEG_SHIFT
+
+	mov	%d15, lo:btv_vector
+	addih	%d15, %d15, hi:btv_vector
+	mtcr	TRICORE_CPU_BTV, %d15
+	isync
+
+	mov	%d15, lo:PSW_DEFAULT
+	mtcr	TRICORE_CPU_PSW, %d15
+	isync
+
+	movh	%d15, hi:TRICORE_SMP_ISTACK_TOP
+	addi	%d15, %d15, lo:TRICORE_SMP_ISTACK_TOP
+	add	%d15, %d15, %d12
+	mtcr	TRICORE_CPU_ISP, %d15
+	isync
+
+	mov	%d15, lo:biv_vector
+	addih	%d15, %d15, hi:biv_vector
+	mtcr	TRICORE_CPU_BIV, %d15
+	isync
+
+	movh	%d15, hi:TRICORE_SMP_USTACK_TOP
+	addi	%d15, %d15, lo:TRICORE_SMP_USTACK_TOP
+	add	%d15, %d15, %d12
+	mov.a	%a10, %d15
+
+	mov.a	%a15, %d12
+	movh	%d15, hi:TRICORE_SMP_CSA_SIZE
+	addi	%d15, %d15, lo:TRICORE_SMP_CSA_SIZE
+	add	%d15, %d15, %d12
+	mov.a	%a14, %d15
+
+	mov.d	%d15, %a15
+	encode_csa_link %d15, %d14, %d13
+	mtcr	TRICORE_CPU_FCX, %d15
+	isync
+
+secondary_csa_loop:
+	addi	%d15, %d15, 1
+	st.w	[%a15], %d15
+	lea	%a15, [%a15], TRICORE_SMP_CSA_FRAME
+	jne.a	%a15, %a14, secondary_csa_loop
+
+	addi	%d15, %d15, -TRICORE_SMP_CSA_RESERVE
+	mtcr	TRICORE_CPU_LCX, %d15
+	isync
+
+#ifdef CONFIG_TRICORE_SMP_CACHE
+	enable_caches
+#endif
+
+	jl	tricore_endinit_enable
+	jl	tricore_safety_endinit_enable
+
+	call	tricore_wdt_disable
+
+	mfcr	%d4, TRICORE_CPU_CORE_ID
+	extr.u	%d4, %d4, 0, 3
+	j	tricore_start
+#endif

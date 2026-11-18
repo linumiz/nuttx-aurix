@@ -34,6 +34,8 @@
 #endif
 
 #include "tricore_internal.h"
+#include "tricore_bmp.h"
+#include "tricore_smp.h"
 
 /****************************************************************************
  * Public Data
@@ -73,6 +75,10 @@ void up_initialize(void)
   aurix_earlyserialinit();
   aurix_serialinit();
 
+#ifdef CONFIG_SMP
+  tricore_smp_initialize();
+#endif
+
 #ifdef CONFIG_ARCH_LEDS
   /* Indicate that hardware interrupts are now enabled */
 
@@ -83,16 +89,21 @@ void up_initialize(void)
 #if defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
 #  define IFX_CPUn_REG(n) (0xf8800000 + 0x40000 * (n))
 #elif defined(CONFIG_ARCH_CHIP_FAMILY_TC3X)
-#  define IFX_CPUn_REG(n) (0xf8800000 + 0x20000 * (n))
+#  define IFX_TC3X_CPU5           5
+#  define IFX_TC3X_CPU5_REG       0xf88c0000
+#  define IFX_CPUn_REG(n) ((n) == IFX_TC3X_CPU5 ? IFX_TC3X_CPU5_REG : \
+                           (0xf8800000 + 0x20000 * (n)))
 #else
 #  error "Unknown AURIX chip family for IFX_CPUn_REG"
 #endif
 
 #define IFX_CPU_HALT                BIT(0)
+#define IFX_CPU_PC_OFF              0x1fe08
+#define IFX_CPU_SYSCON_OFF          0x1fe14
 #define IFX_CPU_BOOTCON(n)          (IFX_CPUn_REG(n) + 0x1fe60)
-#define IFX_CPU_PC(n)               (IFX_CPUn_REG(n) + 0x1fe08)
+#define IFX_CPU_PC(n)               (IFX_CPUn_REG(n) + IFX_CPU_PC_OFF)
 
-#define IFX_CPU_SYSCON(n)           (IFX_CPUn_REG(n) + 0x1fe14)
+#define IFX_CPU_SYSCON(n)           (IFX_CPUn_REG(n) + IFX_CPU_SYSCON_OFF)
 #define IFX_CPU_SYSCON_BHALT        BIT(24)
 
 #define IFX_CPU_PROTSPRSE(n)        (IFX_CPUn_REG(n) + 0xe008)
@@ -111,7 +122,26 @@ void up_initialize(void)
 
 #define IFX_CPU_PROT_RANGE(c)       ((c) << 8)
 
-#if defined(CPU) && (CPU == 0) && defined(CONFIG_ARCH_CHIP_FAMILY_TC3X)
+#if defined(CONFIG_SMP) && defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
+#  define IFX_CPU_PROT_SWEN         BIT(3)
+#  define IFX_CPU_PROT_STATE_CONFIG 1
+#  define IFX_CPU_PROT_STATE_RUN    4
+#  define IFX_CPU_PROT_STM_SEL      1
+#  define IFX_CPU_PROT_STM(state)   (IFX_CPU_PROT_RANGE(IFX_CPU_PROT_STM_SEL) | \
+                                     IFX_CPU_PROT_SWEN | (state))
+#  define IFX_CPU_TAGS(n)           (0x3u << ((n) * 2))
+#  define IFX_CPU_TAGS_ALL(cnt)     ((0x1u << ((cnt) * 2)) - 1)
+
+#  define IFX_IR_INT_BASE           (0xf0030000 + CONFIG_TC4X_PERI_MMAP_OFFSET)
+#  define IFX_IR_TOS_STRIDE         0x30
+#  define IFX_IR_TOS_ACCENSCFG_WRA(z) \
+     (IFX_IR_INT_BASE + 0x300 + ((z) * IFX_IR_TOS_STRIDE))
+#  define IFX_IR_TOS_ACCENSCTRL_WRA(z) \
+     (IFX_IR_INT_BASE + 0x318 + ((z) * IFX_IR_TOS_STRIDE))
+#endif
+
+#if ((defined(CPU) && (CPU == 0)) || defined(CONFIG_SMP)) && \
+    defined(CONFIG_ARCH_CHIP_FAMILY_TC3X)
 
 /* CPU5 does not follow the 0x20000 stride the other cores use, so the bases
  * are tabulated rather than computed.
@@ -132,15 +162,33 @@ static const uintptr_t g_tc3x_cpu_base[6] =
 extern const unsigned int _flash_banks[];
 #endif
 
+#ifdef CONFIG_SMP
+extern void __start(void);
+#endif
+
 static void tricore_enable_sfr_access(int n)
 {
   putreg32(0, IFX_CPU_PROTSFRSE(n));
   putreg32(0xffffffffu, IFX_CPU_ACCENSFRCFG_WRA(n));
 
+#if defined(CONFIG_SMP) && defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
+  putreg32(IFX_CPU_PROT_STM(IFX_CPU_PROT_STATE_RUN), IFX_CPU_PROTSTMSE(n));
+  putreg32(IFX_CPU_PROT_STM(IFX_CPU_PROT_STATE_CONFIG),
+           IFX_CPU_PROTSTMSE(n));
+  modreg32(IFX_CPU_TAGS(n), IFX_CPU_TAGS(n), IFX_CPU_ACCENSTMCFG_WRA(n));
+  putreg32(IFX_CPU_PROT_STM(IFX_CPU_PROT_STATE_RUN), IFX_CPU_PROTSTMSE(n));
+
+  modreg32(IFX_CPU_TAGS_ALL(TRICORE_BMP_NCPUS),
+           IFX_CPU_TAGS_ALL(TRICORE_BMP_NCPUS), IFX_IR_TOS_ACCENSCFG_WRA(n));
+  modreg32(IFX_CPU_TAGS_ALL(TRICORE_BMP_NCPUS) | IFX_CPU_TAGS(n),
+           IFX_CPU_TAGS_ALL(TRICORE_BMP_NCPUS) | IFX_CPU_TAGS(n),
+           IFX_IR_TOS_ACCENSCTRL_WRA(n));
+#else
   /* Allow the whole 0-7 range */
 
   putreg32(IFX_CPU_PROT_RANGE(0x7), IFX_CPU_PROTSTMSE(n));
   putreg32(0xffffffffu, IFX_CPU_ACCENSTMCFG_WRA(n));
+#endif
 
   /* Allow the whole 0-15 range */
 
@@ -154,6 +202,40 @@ static void tricore_enable_sfr_access(int n)
   putreg32(0xffffffffu, IFX_CPU_ACCENSPRCFG_WRA(n));
   putreg32(0xffffffffu, IFX_CPU_ACCENSPRCFG_WRB(n));
 }
+
+#ifdef CONFIG_SMP
+void tricore_bmp_release(unsigned int cpu)
+{
+#if defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
+  uintptr_t hreg;
+#else
+  uintptr_t base;
+  uint32_t syscon;
+#endif
+
+  if (cpu == 0 || cpu >= TRICORE_BMP_NCPUS)
+    {
+      return;
+    }
+
+#if defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
+  hreg = IFX_CPU_BOOTCON(cpu);
+  if (getreg32(hreg) & IFX_CPU_HALT)
+    {
+      putreg32((uintptr_t)__start, IFX_CPU_PC(cpu));
+      modreg32(0, IFX_CPU_HALT, hreg);
+    }
+#else
+  base = g_tc3x_cpu_base[cpu];
+  syscon = getreg32(base + IFX_CPU_SYSCON_OFF);
+  if (syscon & IFX_CPU_SYSCON_BHALT)
+    {
+      putreg32((uintptr_t)__start, base + IFX_CPU_PC_OFF);
+      putreg32(syscon & ~IFX_CPU_SYSCON_BHALT, base + IFX_CPU_SYSCON_OFF);
+    }
+#endif
+}
+#endif
 
 void tricore_start(int current_cpu)
 {
@@ -170,6 +252,13 @@ void tricore_start(int current_cpu)
 
 #ifdef CONFIG_ARCH_HAVE_FPU
   tricore_fpuinit();
+#endif
+
+#ifdef CONFIG_SMP
+  if (current_cpu != 0)
+    {
+      tricore_cpu_boot(up_cpu_index());
+    }
 #endif
 
 #if defined(CPU) && (CPU == 0) && defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)

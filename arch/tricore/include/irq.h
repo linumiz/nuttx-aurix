@@ -38,6 +38,7 @@
 
 /* Include NuttX-specific IRQ definitions */
 
+#include <nuttx/bits.h>
 #include <nuttx/irq.h>
 
 /* Include chip-specific IRQ definitions (including IRQ numbers) */
@@ -283,14 +284,40 @@ void up_irq_restore(irqstate_t flags)
  * Inline Functions
  ****************************************************************************/
 
+#ifdef CONFIG_ARCH_HAVE_MULTICPU
+noinstrument_function static inline_function int up_cpu_index(void)
+{
+  int id;
+
+  __asm__ __volatile__ ("mfcr %0, %1"
+                        : "=d"(id) : "i"(TRICORE_CPU_CORE_ID) : "memory");
+  id &= TRICORE_CPU_CORE_ID_MASK;
+
+#ifdef CONFIG_ARCH_CHIP_FAMILY_TC3X
+  if (id == TRICORE_TC3X_CORE_ID_CPU5)
+    {
+      id--;
+    }
+#endif
+
+  return id;
+}
+#endif
+
+#ifdef CONFIG_ARCH_HAVE_MULTICPU
+#  define TRICORE_CURRENT_CPU() up_cpu_index()
+#else
+#  define TRICORE_CURRENT_CPU() 0
+#endif
+
 static inline_function uintptr_t *up_current_regs(void)
 {
-  return (uintptr_t *)g_current_regs[0];
+  return (uintptr_t *)g_current_regs[TRICORE_CURRENT_CPU()];
 }
 
 static inline_function void up_set_current_regs(uintptr_t *regs)
 {
-  g_current_regs[0] = regs;
+  g_current_regs[TRICORE_CURRENT_CPU()] = regs;
 }
 
 /****************************************************************************

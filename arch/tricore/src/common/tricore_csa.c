@@ -37,6 +37,44 @@
 
 #include "tricore_internal.h"
 
+#ifdef CONFIG_SMP
+#  include <nuttx/spinlock.h>
+#  include "tricore_bmp.h"
+#  include "tricore_smp.h"
+#endif
+
+/****************************************************************************
+ * Private Data
+ ****************************************************************************/
+
+#ifdef CONFIG_SMP
+static spinlock_t g_csa_return_lock[CONFIG_SMP_NCPUS];
+static uintptr_t g_csa_return_head[CONFIG_SMP_NCPUS];
+static uintptr_t g_csa_return_tail[CONFIG_SMP_NCPUS];
+static volatile bool g_csa_reclaim_req[CONFIG_SMP_NCPUS];
+static uint32_t g_csa_switches[CONFIG_SMP_NCPUS];
+#endif
+
+/****************************************************************************
+ * Private Functions
+ ****************************************************************************/
+
+#ifdef CONFIG_SMP
+static inline_function int tricore_csa_owner(uintptr_t link)
+{
+  int cpu;
+
+  cpu = TRICORE_SMP_CPU_OF_CORE(TRICORE_SMP_DSPR_SEG_TOP -
+                                (int)((link & FCX_FCXS_MASK) >> FCX_FCXS));
+  if (cpu < 0 || cpu >= CONFIG_SMP_NCPUS)
+    {
+      return -1;
+    }
+
+  return cpu;
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -146,3 +184,175 @@ void tricore_reclaim_csa(uintptr_t pcxi)
 
   TRICORE_MTCR(TRICORE_CPU_FCX, head);
 }
+
+#ifdef CONFIG_SMP
+static void tricore_csa_take_returns(int me)
+{
+  uintptr_t head;
+  uintptr_t tail;
+  uintptr_t fcx;
+  irqstate_t flags;
+
+  if (g_csa_return_head[me] == 0)
+    {
+      return;
+    }
+
+  flags = spin_lock_irqsave(&g_csa_return_lock[me]);
+  head = g_csa_return_head[me];
+  tail = g_csa_return_tail[me];
+  g_csa_return_head[me] = 0;
+  g_csa_return_tail[me] = 0;
+
+  if (head != 0)
+    {
+      TRICORE_MFCR(TRICORE_CPU_FCX, fcx);
+      tricore_csa2addr(tail)[0] = fcx & FCX_FREE;
+      TRICORE_MTCR(TRICORE_CPU_FCX, head);
+    }
+
+  spin_unlock_irqrestore(&g_csa_return_lock[me], flags);
+}
+
+static bool tricore_csa_give_foreign(int me, unsigned int limit)
+{
+  uintptr_t head[CONFIG_SMP_NCPUS];
+  uintptr_t tail[CONFIG_SMP_NCPUS];
+  uintptr_t *prev;
+  uintptr_t *addr;
+  uintptr_t link;
+  uintptr_t next;
+  uintptr_t fcx;
+  uintptr_t lcx;
+  unsigned int count;
+  irqstate_t flags;
+  int owner;
+  int cpu;
+
+  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+    {
+      head[cpu] = 0;
+      tail[cpu] = 0;
+    }
+
+  flags = up_irq_save();
+
+  TRICORE_MFCR(TRICORE_CPU_FCX, fcx);
+  TRICORE_MFCR(TRICORE_CPU_LCX, lcx);
+
+  prev = NULL;
+  link = fcx & FCX_FREE;
+  lcx &= FCX_FREE;
+  count = 0;
+
+  while (link != 0 && link != lcx && count < limit)
+    {
+      addr  = tricore_csa2addr(link);
+      next  = addr[0] & FCX_FREE;
+      owner = tricore_csa_owner(link);
+
+      if (owner >= 0 && owner != me)
+        {
+          if (prev == NULL)
+            {
+              TRICORE_MTCR(TRICORE_CPU_FCX, next);
+            }
+          else
+            {
+              prev[0] = next;
+            }
+
+          addr[0] = head[owner];
+          head[owner] = link;
+          if (tail[owner] == 0)
+            {
+              tail[owner] = link;
+            }
+        }
+      else
+        {
+          prev = addr;
+          count++;
+        }
+
+      link = next;
+    }
+
+  up_irq_restore(flags);
+
+  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+    {
+      if (head[cpu] == 0)
+        {
+          continue;
+        }
+
+      flags = spin_lock_irqsave(&g_csa_return_lock[cpu]);
+      tricore_csa2addr(tail[cpu])[0] = g_csa_return_head[cpu];
+      if (g_csa_return_tail[cpu] == 0)
+        {
+          g_csa_return_tail[cpu] = tail[cpu];
+        }
+
+      g_csa_return_head[cpu] = head[cpu];
+      spin_unlock_irqrestore(&g_csa_return_lock[cpu], flags);
+    }
+
+  return count < limit;
+}
+
+static void tricore_csa_ask_reclaim(int me)
+{
+  int cpu;
+
+  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
+    {
+      if (cpu != me && !g_csa_reclaim_req[cpu])
+        {
+          g_csa_reclaim_req[cpu] = true;
+          up_trigger_irq(TRICORE_SMP_IPI_IRQ(cpu), 0);
+        }
+    }
+}
+
+void tricore_csa_balance(void)
+{
+  int me = this_cpu();
+
+  tricore_csa_take_returns(me);
+  tricore_csa_give_foreign(me, TRICORE_SMP_CSA_SCAN_ALL);
+}
+
+void tricore_csa_switch_balance(void)
+{
+  int me = this_cpu();
+
+  tricore_csa_take_returns(me);
+
+  g_csa_switches[me]++;
+  if ((g_csa_switches[me] % TRICORE_SMP_CSA_LOW_EVERY) != 0)
+    {
+      tricore_csa_give_foreign(me, TRICORE_SMP_CSA_SWITCH_SCAN);
+
+      return;
+    }
+
+  if (tricore_csa_give_foreign(me, TRICORE_SMP_CSA_LOW_WATER))
+    {
+      tricore_csa_ask_reclaim(me);
+    }
+}
+
+void tricore_csa_reclaim_ipi(void)
+{
+  int me = this_cpu();
+
+  if (!g_csa_reclaim_req[me])
+    {
+      return;
+    }
+
+  g_csa_reclaim_req[me] = false;
+  tricore_csa_balance();
+}
+#endif

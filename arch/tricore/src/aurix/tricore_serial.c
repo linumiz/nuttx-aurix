@@ -41,6 +41,7 @@
 
 #include "tricore_internal.h"
 #include "tricore_asclin.h"
+#include "tricore_bmp.h"
 
 #ifndef CONFIG_TRICORE_ASCLINF_FREQUENCY
 #  if defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
@@ -450,6 +451,11 @@ static int aurix_asclin_init(const struct aurix_uart_config_s *cfg)
 {
   int ret;
   uint32_t val;
+
+#if defined(CONFIG_SMP) && defined(CONFIG_ARCH_CHIP_FAMILY_TC4X)
+  aurix_serialmod(cfg, ASCLIN_ACCEN_WRA_OFFSET,
+                  TRICORE_BMP_TAGS_ALL(CONFIG_SMP_NCPUS), 0);
+#endif
 
 #if defined(CONFIG_ARCH_CHIP_FAMILY_TC3X)
   aurix_cpu_endinit_enable(false);
