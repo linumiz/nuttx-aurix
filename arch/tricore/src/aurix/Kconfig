@@ -81,10 +81,17 @@ menuconfig TRICORE_ASCLIN_SPI
 	default n
 	depends on SPI
 	---help---
-		Polled SPI master driver built on the ASCLIN module
+		Interrupt-driven SPI master driver built on the ASCLIN module
 		(FRAMECON.MODE = SPI).  ASCLIN SPI is master only, up to 16-bit
 		frames, MSB first, and shifts on the leading clock edge
 		(CPHA=1); only CPOL is selectable.
+
+		Transfers retain the word-by-word FIFO sequence and wait on a
+		semaphore for transmission complete (FLAGS.TC), routed through
+		the ASCLIN extended-error service request with TCE enabled.
+		Calls must run in thread context with interrupts enabled.
+		Initialization still uses bounded polling for clock changes.
+		A failed transfer wait faults the bus until restart.
 
 		Pins and chip select are provided by the board through
 		board_aurix_setup_asclin_spi_pin() and
@@ -129,11 +136,33 @@ config TC3X_ASCLIN3_SPI
 	bool "TC3x: ASCLIN3 as SPI bus 3"
 	default n
 	depends on ARCH_CHIP_FAMILY_TC3X
+	depends on !ARCH_BOARD_A2G_TC375_LITE || \
+		(!TRICORE_LIN3 && !TC3X_QSPI3_MASTER)
+	depends on !ARCH_BOARD_A2G_TC375_LITE || \
+		TRICORE_ASCLIN_SPI_LOOPBACK || !TC3X_QSPI2
+	---help---
+		On a2g-tc375-lite, configure ASCLIN3 on the mikroBUS connector
+		(Lite Kit V2 user manual, Figure 6; TC37A ASCLIN pin map):
+
+		  MOSI: P15.6 (TX, ALT2)     - mikroBUS pin 6
+		  MISO: P15.7 (RXA)          - mikroBUS pin 5
+		  SCLK: P15.8 (SCLK, ALT6)   - mikroBUS pin 4
+		  CS:   P14.7 (GPIO)         - mikroBUS pin 3
+
+		Disable LIN3 and QSPI2 when using these pins.  QSPI3 master
+		must be disabled because it also registers /dev/spi3.
+		Enable SPI_DRIVER and TRICORE_ASCLIN_SPI_CHARDEV to register
+		/dev/spi3 for testing.  Use SPI mode 1 or 3.
 
 config TC4X_ASCLIN3_SPI
-	bool "TC4x: ASCLIN3 as SPI bus 0 (mikroBUS pins)"
+	bool "TC4x: ASCLIN3 as SPI bus 0"
 	default y
 	depends on ARCH_CHIP_FAMILY_TC4X
+	depends on !ARCH_BOARD_TRIBOARD_TC4X7_COM || \
+		(!TRICORE_LIN3 && !TC4X_QSPI0_MASTER)
+	depends on !ARCH_BOARD_TRIBOARD_TC4X7_COM || TRICORE_ASCLIN_SPI_LOOPBACK || \
+		(!TC4X7_PWM_CH0 && !TC4X7_PWM_CH1 && !TC4X7_PWM_CH4 && \
+		 !TC4X7_ATOM_CH1 && !TC4X7_ATOM_CH2 && !TC4X7_ATOM_CH4)
 	---help---
 		Use ASCLIN3 for SPI bus 0.  On a3g-tc4d7-lite this is wired to
 		the mikroBUS connector SPI pins (verified against iLLD
@@ -144,8 +173,27 @@ config TC4X_ASCLIN3_SPI
 		  SCLK: P15.8 (ASCLIN3.SCLK, ALT6) - mikroBUS pin 4
 		  CS:   P14.7 (GPIO)               - mikroBUS pin 3
 
-		ASCLIN3 has no SLSO line on a header-accessible pin, so the board
-		drives CS as a plain GPIO via board_aurix_asclin_spi_select().
+		The board drives CS as a GPIO through
+		board_aurix_asclin_spi_select().
+
+		On triboard-tc4x7-com, use the expansion headers instead
+		(TC4X7 COM V3.0 user manual, section 4.3; TC4DA BGA292 COM
+		ASCLIN pin map):
+
+		  MOSI: P00.0 (TX, ALT3)     - X902/X1002 pin 45
+		  MISO: P00.1 (RXE)          - X902/X1002 pin 47
+		  SCLK: P20.0 (SCLK, ALT3)   - X901/X1001 pin 72
+		  CS:   P00.4 (GPIO)         - X902/X1002 pin 40
+
+		This avoids the PMIC on P15.6/7/8, flash on P14.7, and CAN
+		standby on P00.2/3.  Keep the default HSCT routing resistors
+		fitted; do not use HSCT/SYSCLK on P20.0 concurrently.
+		Disable TOM PWM channels 0/1/4 and ATOM channels 1/2/4 when
+		using these pins (nsh enables TOM channel 0).  LIN3 and
+		QSPI0 master must be disabled to free ASCLIN3 and /dev/spi0.
+		Enable BOARD_LATE_INITIALIZE, SPI_DRIVER and
+		TRICORE_ASCLIN_SPI_CHARDEV to register /dev/spi0 for testing.
+		Use SPI mode 1 or 3.
 
 endif # TRICORE_ASCLIN_SPI
 
