@@ -34,7 +34,11 @@
 #include <debug.h>
 
 #include <nuttx/arch.h>
+#include <nuttx/clock.h>
+#include <nuttx/irq.h>
 #include <nuttx/mutex.h>
+#include <nuttx/semaphore.h>
+#include <nuttx/spinlock.h>
 #include <nuttx/spi/spi.h>
 
 #include "tricore_internal.h"
@@ -66,6 +70,7 @@
 #endif
 
 #define SPI_POLL_TIMEOUT            1000000u
+#define SPI_IRQ_TIMEOUT_MS          1000u
 
 #define SPI_OVERSAMPLING_DEFAULT    16u
 #define SPI_OVERSAMPLING_MIN        4u
@@ -89,12 +94,16 @@ struct aurix_spi_priv_s
   struct spi_dev_s                 spidev;
   const struct aurix_spi_config_s *config;
   mutex_t                          lock;
+  spinlock_t                       slock;
+  sem_t                            done;
   uint32_t                         frequency;
   uint32_t                         actual_freq;
   enum spi_mode_e                  mode;
   int                              nbits;
   uint8_t                          rx_alti;
   bool                             initialized;
+  bool                             completed;
+  bool                             faulted;
 };
 
 /****************************************************************************
@@ -111,6 +120,7 @@ static void     aurix_spi_setmode(FAR struct spi_dev_s *dev,
 static void     aurix_spi_setbits(FAR struct spi_dev_s *dev, int nbits);
 static uint8_t  aurix_spi_status(FAR struct spi_dev_s *dev, uint32_t devid);
 static uint32_t aurix_spi_send(FAR struct spi_dev_s *dev, uint32_t wd);
+static int      spi_interrupt(int irq, void *context, void *arg);
 #ifdef CONFIG_SPI_EXCHANGE
 static void     aurix_spi_exchange(FAR struct spi_dev_s *dev,
                                    FAR const void *txbuffer,
@@ -177,6 +187,8 @@ static struct aurix_spi_priv_s g_spi1_priv =
   },
   .config      = &g_spi1_config,
   .lock        = NXMUTEX_INITIALIZER,
+  .slock       = SP_UNLOCKED,
+  .done        = SEM_INITIALIZER(0),
   .frequency   = ASCLIN_SPI_FREQUENCY,
   .mode        = SPIDEV_MODE0,
   .nbits       = 8,
@@ -202,6 +214,8 @@ static struct aurix_spi_priv_s g_spi2_priv =
   },
   .config      = &g_spi2_config,
   .lock        = NXMUTEX_INITIALIZER,
+  .slock       = SP_UNLOCKED,
+  .done        = SEM_INITIALIZER(0),
   .frequency   = ASCLIN_SPI_FREQUENCY,
   .mode        = SPIDEV_MODE0,
   .nbits       = 8,
@@ -227,6 +241,8 @@ static struct aurix_spi_priv_s g_spi3_priv =
   },
   .config      = &g_spi3_config,
   .lock        = NXMUTEX_INITIALIZER,
+  .slock       = SP_UNLOCKED,
+  .done        = SEM_INITIALIZER(0),
   .frequency   = ASCLIN_SPI_FREQUENCY,
   .mode        = SPIDEV_MODE0,
   .nbits       = 8,
@@ -254,6 +270,8 @@ static struct aurix_spi_priv_s g_spi0_priv =
   },
   .config      = &g_spi0_config,
   .lock        = NXMUTEX_INITIALIZER,
+  .slock       = SP_UNLOCKED,
+  .done        = SEM_INITIALIZER(0),
   .frequency   = ASCLIN_SPI_FREQUENCY,
   .mode        = SPIDEV_MODE0,
   .nbits       = 8,
@@ -565,6 +583,17 @@ static int spi_hw_init(struct aurix_spi_priv_s *priv)
       return ret;
     }
 
+  /* TC uses the extended-error IRQ, not the TX FIFO IRQ. */
+
+  up_disable_irq(TRICORE_ASCLIN_ERIRQ(cfg->asclin));
+  ret = irq_attach(TRICORE_ASCLIN_ERIRQ(cfg->asclin), spi_interrupt, priv);
+  if (ret < 0)
+    {
+      spierr("ERROR: ASCLIN%d IRQ attach failed: %d\n", cfg->asclin, ret);
+      spi_set_clk(cfg, ASCLIN_CSR_CLKSEL_NONE);
+      return ret;
+    }
+
   priv->initialized = true;
   spiinfo("ASCLIN%d SPI bus %d initialized (base=0x%08lx freq=%lu lb=%d)\n",
           cfg->asclin, cfg->bus, (unsigned long)cfg->base,
@@ -573,27 +602,101 @@ static int spi_hw_init(struct aurix_spi_priv_s *priv)
   return OK;
 }
 
-static uint32_t spi_exchange_word(struct aurix_spi_priv_s *priv,
-                                  uint32_t txword)
+static int spi_interrupt(int irq, void *context, void *arg)
 {
+  struct aurix_spi_priv_s *priv = arg;
   const struct aurix_spi_config_s *cfg = priv->config;
-  uint32_t timeout;
+  irqstate_t flags;
+  uint32_t pending;
 
-  spi_putreg(cfg, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_TCC);
-  spi_putreg(cfg, ASCLIN_TXDATA_OFFSET, txword);
+  flags = spin_lock_irqsave(&priv->slock);
+  pending = spi_getreg(cfg, ASCLIN_FLAGS_OFFSET) &
+            spi_getreg(cfg, ASCLIN_FLAGSENABLE_OFFSET);
 
-  /* FLAGS.TC is set after the trailing delay of the frame */
-
-  for (timeout = SPI_POLL_TIMEOUT; timeout > 0; timeout--)
+  if ((pending & ASCLIN_FLAGS_TC) != 0)
     {
-      if (spi_getreg(cfg, ASCLIN_FLAGS_OFFSET) & ASCLIN_FLAGS_TC)
-        {
-          return spi_getreg(cfg, ASCLIN_RXDATA_OFFSET);
-        }
+      spi_putreg(cfg, ASCLIN_FLAGSENABLE_OFFSET, 0);
+      spi_putreg(cfg, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_TCC);
+      priv->completed = true;
+      nxsem_post(&priv->done);
     }
 
-  spierr("ERROR: ASCLIN%d SPI transfer timeout\n", cfg->asclin);
-  return 0;
+  spin_unlock_irqrestore(&priv->slock, flags);
+  return OK;
+}
+
+static int spi_exchange_word(struct aurix_spi_priv_s *priv,
+                             uint32_t txword, uint32_t *rxword)
+{
+  const struct aurix_spi_config_s *cfg = priv->config;
+  irqstate_t flags;
+  uint32_t timeout;
+  int ret;
+
+  if (up_interrupt_context())
+    {
+      spierr("ERROR: ASCLIN SPI requires thread context\n");
+      return -EPERM;
+    }
+
+  flags = spin_lock_irqsave(&priv->slock);
+  if (!priv->initialized || priv->faulted || priv->actual_freq == 0)
+    {
+      spin_unlock_irqrestore(&priv->slock, flags);
+      spierr("ERROR: ASCLIN%d SPI unavailable\n", cfg->asclin);
+      return -EIO;
+    }
+
+  /* Allow the frame time plus scheduling/interrupt latency. */
+
+  timeout = MSEC2TICK(SPI_IRQ_TIMEOUT_MS +
+              ((priv->nbits + 3u) * 1000u + priv->actual_freq - 1u) /
+              priv->actual_freq);
+
+  nxsem_reset(&priv->done, 0);
+  priv->completed = false;
+  spi_putreg(cfg, ASCLIN_FLAGSENABLE_OFFSET, 0);
+  spi_putreg(cfg, ASCLIN_FLAGSCLEAR_OFFSET, ASCLIN_FLAGSCLEAR_TCC);
+
+  /* Enabling the SRC clears pending requests, so do it before starting. */
+
+  up_enable_irq(TRICORE_ASCLIN_ERIRQ(cfg->asclin));
+  spi_putreg(cfg, ASCLIN_FLAGSENABLE_OFFSET, ASCLIN_FLAGSENABLE_TCE);
+  spi_putreg(cfg, ASCLIN_TXDATA_OFFSET, txword);
+  spin_unlock_irqrestore(&priv->slock, flags);
+
+  ret = nxsem_tickwait_uninterruptible(&priv->done, timeout);
+
+  flags = spin_lock_irqsave(&priv->slock);
+  spi_putreg(cfg, ASCLIN_FLAGSENABLE_OFFSET, 0);
+  up_disable_irq(TRICORE_ASCLIN_ERIRQ(cfg->asclin));
+
+  /* Completion may race with the semaphore timeout. */
+
+  if (priv->completed)
+    {
+      *rxword = spi_getreg(cfg, ASCLIN_RXDATA_OFFSET);
+      ret = OK;
+    }
+  else
+    {
+      ret = ret < 0 ? ret : -EIO;
+      priv->faulted = true;
+    }
+
+  spin_unlock_irqrestore(&priv->slock, flags);
+
+  if (ret < 0)
+    {
+      spierr("ERROR: ASCLIN%d SPI transfer failed: %d; restart required\n",
+             cfg->asclin, ret);
+
+      /* Do not let a late frame completion satisfy a subsequent transfer. */
+
+      spi_set_clk(cfg, ASCLIN_CSR_CLKSEL_NONE);
+    }
+
+  return ret;
 }
 
 static void spi_xfer(struct aurix_spi_priv_s *priv, const void *txbuffer,
@@ -634,7 +737,10 @@ static void spi_xfer(struct aurix_spi_priv_s *priv, const void *txbuffer,
           txword = tx16[i];
         }
 
-      rxword = spi_exchange_word(priv, txword);
+      if (spi_exchange_word(priv, txword, &rxword) < 0)
+        {
+          return;
+        }
 
       if (rxbuffer != NULL)
         {
@@ -733,7 +839,10 @@ static uint8_t aurix_spi_status(FAR struct spi_dev_s *dev, uint32_t devid)
 
 static uint32_t aurix_spi_send(FAR struct spi_dev_s *dev, uint32_t wd)
 {
-  return spi_exchange_word((struct aurix_spi_priv_s *)dev, wd);
+  uint32_t rxword = 0;
+
+  spi_exchange_word((struct aurix_spi_priv_s *)dev, wd, &rxword);
+  return rxword;
 }
 
 #ifdef CONFIG_SPI_EXCHANGE
