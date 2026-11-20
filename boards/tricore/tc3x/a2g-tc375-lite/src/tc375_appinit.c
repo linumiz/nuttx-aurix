@@ -92,6 +92,59 @@ int mcmcan_board_initialize(void);
 int tc375_ethernet_initialize(void);
 #endif
 
+#ifdef CONFIG_TC3X_ASCLIN3_SPI
+#  include <sys/param.h>
+#  include <nuttx/spi/spi_transfer.h>
+#  include "tricore_asclin_spi.h"
+
+/* Lite Kit V2 UM Figure 6; alternate functions from the TC37A pin map. */
+
+#  define TC375_SPI_MOSI  AURIX_GPIO(15, 6, GPIO_PERIPH, GPIO_ALT2)
+#  define TC375_SPI_MISO  AURIX_GPIO(15, 7, GPIO_INPUT, GPIO_PULL_NONE)
+#  define TC375_SPI_SCLK  AURIX_GPIO(15, 8, GPIO_PERIPH, GPIO_ALT6)
+#  define TC375_SPI_CS    (AURIX_GPIO(14, 7, GPIO_OUTPUT, GPIO_ALT0) | \
+                          GPIO_OUTPUT_HIGH)
+
+int board_aurix_setup_asclin_spi_pin(int bus)
+{
+  static const gpio_pinset_t pins[] =
+  {
+    TC375_SPI_CS, TC375_SPI_MOSI, TC375_SPI_MISO, TC375_SPI_SCLK
+  };
+  unsigned int i;
+  int ret;
+
+  if (bus != 3)
+    {
+      return -ENODEV;
+    }
+
+  /* Deselect the slave before enabling clock and data outputs. */
+
+  for (i = 0; i < nitems(pins); i++)
+    {
+      ret = aurix_config_gpio(pins[i]);
+      if (ret < 0)
+        {
+          spierr("ERROR: ASCLIN3 SPI GPIO setup failed: %d\n", ret);
+          return ret;
+        }
+    }
+
+  return ASCLIN_IOCR_ALTI_A;
+}
+
+void board_aurix_asclin_spi_select(int bus, uint32_t devid, bool selected)
+{
+#ifndef CONFIG_TRICORE_ASCLIN_SPI_LOOPBACK
+  if (bus == 3)
+    {
+      aurix_gpio_write(TC375_SPI_CS, !selected);
+    }
+#endif
+}
+#endif
+
 /****************************************************************************
  * Public Functions
  ****************************************************************************/
@@ -161,6 +214,10 @@ int board_app_initialize(uintptr_t arg)
 
 void board_late_initialize(void)
 {
+#ifdef CONFIG_TC3X_ASCLIN3_SPI
+  FAR struct spi_dev_s *spi;
+#endif
+
 #ifdef CONFIG_USERLED_LOWER
   {
     int ret = userled_lower_initialize("/dev/userleds");
@@ -231,6 +288,25 @@ void board_late_initialize(void)
 
 #if defined(CONFIG_TC3X_QSPI3_MASTER) || defined(CONFIG_TC3X_QSPI4_MASTER)
   tc375_qspi_initialize();
+#endif
+
+#ifdef CONFIG_TC3X_ASCLIN3_SPI
+  spi = aurix_asclin_spibus_initialize(3);
+  if (spi == NULL)
+    {
+      _err("ASCLIN SPI init failed\n");
+    }
+#ifdef CONFIG_TRICORE_ASCLIN_SPI_CHARDEV
+  else
+    {
+      int ret = spi_register(spi, 3);
+
+      if (ret < 0)
+        {
+          _err("ASCLIN SPI register failed: %d\n", ret);
+        }
+    }
+#endif
 #endif
 
 #ifdef CONFIG_TRICORE_QSPI_SLAVE
