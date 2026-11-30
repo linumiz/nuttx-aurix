@@ -717,6 +717,8 @@ def generate_fixup_hex(args):
                 "-nostdlib",
                 f"-Wl,--section-start=.rodata={hex(args.fixup_addr)}",
                 "-Wl,-e,0",
+                "-Wl,--undefined=g_elf_fixup",
+                "-Wl,--image-base=0",
                 fixup_obj,
                 "-o",
                 fixup_elf,
