@@ -118,6 +118,10 @@ SECTIONS
 	.text :
 	{
 		KEEP(*(.text))
+		*(.text .text.*)
+		*(.gnu.linkonce.t.*)
+		*(.rodata .rodata.*)
+		*(.gnu.linkonce.r.*)
 		. = ALIGN(2);
 	} > CODE_MEM
 
