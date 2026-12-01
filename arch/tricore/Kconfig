@@ -216,6 +216,17 @@ config TRICORE_RAMLOAD_CODE_SIZE
 	hex "Code window size"
 	default 0x100000
 
+config TRICORE_RAMLOAD_CODE2_BASE
+	hex "Second code window base address"
+	default 0x0
+	---help---
+		For boards whose code does not fit one loader window: the
+		board linker script puts part of the code here.  0 when unused.
+
+config TRICORE_RAMLOAD_CODE2_SIZE
+	hex "Second code window size"
+	default 0x0
+
 endif # TRICORE_RAMLOAD
 
 endif # ARCH_TRICORE
