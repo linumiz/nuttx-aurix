@@ -40,9 +40,26 @@ MEMORY
 	psram0 (wx!p): ORIGIN = 0x70100000, LENGTH = 64K
 	dlmu   (wr!xp): ORIGIN = 0x90000000, LENGTH = 96K
 	pflash0 (rx!p): ORIGIN = 0x80000000, LENGTH = 4M
+
+#ifdef CONFIG_TRICORE_RAMLOAD
+	/* No free RAM holds all of the code: the loader's first code window
+	 * takes the start-up code, vector tables, most of the code and the
+	 * .data load image, the second one the network, file system, driver
+	 * and memory manager code.
+	 */
+
+	ramload_code (rx!p): ORIGIN = CONFIG_TRICORE_RAMLOAD_CODE_BASE,
+			     LENGTH = CONFIG_TRICORE_RAMLOAD_CODE_SIZE
+	ramload_code2 (rx!p): ORIGIN = CONFIG_TRICORE_RAMLOAD_CODE2_BASE,
+			      LENGTH = CONFIG_TRICORE_RAMLOAD_CODE2_SIZE
+#endif
 }
 
+#ifdef CONFIG_TRICORE_RAMLOAD
+REGION_ALIAS("CODE_MEM", ramload_code)
+#else
 REGION_ALIAS("CODE_MEM", pflash0)
+#endif
 REGION_ALIAS("DATA_MEM", dsram0)
 REGION_ALIAS("BSS_MEM", dsram0)
 REGION_ALIAS("CSA_MEM", dsram0)
@@ -68,6 +85,17 @@ SECTIONS
 		. = ALIGN(4);
 	} > CODE_MEM
 
+#ifdef CONFIG_TRICORE_RAMLOAD
+	.text2 :
+	{
+		*libnet.a:*(.text .text.* .rodata .rodata.*)
+		*libfs.a:*(.text .text.* .rodata .rodata.*)
+		*libdrivers.a:*(.text .text.* .rodata .rodata.*)
+		*libmm.a:*(.text .text.* .rodata .rodata.*)
+		. = ALIGN(2);
+	} > ramload_code2
+
+#endif
 	.text :
 	{
 		KEEP(*(.text))
