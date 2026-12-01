@@ -26,6 +26,11 @@ MEMORY
 	dlmu (wr!xp): ORIGIN = 0x90000000, LENGTH = 256K
 	dlmu_nc (wr!xp): ORIGIN = 0xB0040000, LENGTH = 256K
 	pflash (rx!p): ORIGIN = 0x80000000, LENGTH = 4M
+
+#ifdef CONFIG_TRICORE_RAMLOAD
+	ramload_code (rx!p): ORIGIN = CONFIG_TRICORE_RAMLOAD_CODE_BASE,
+			     LENGTH = CONFIG_TRICORE_RAMLOAD_CODE_SIZE
+#endif
 #endif
 	pflash0 (rx!p): ORIGIN = 0xA0000000, LENGTH = 4M
 
@@ -76,7 +81,11 @@ MEMORY
 
 }
 
+#if CPU == 0 && defined(CONFIG_TRICORE_RAMLOAD)
+REGION_ALIAS("CODE_MEM", ramload_code)
+#else
 REGION_ALIAS("CODE_MEM", pflash)
+#endif
 REGION_ALIAS("DATA_MEM", dsram)
 REGION_ALIAS("BSS_MEM", dsram)
 REGION_ALIAS("CSA_MEM", dsram)

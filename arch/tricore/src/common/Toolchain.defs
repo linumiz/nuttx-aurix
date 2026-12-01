@@ -26,6 +26,13 @@ else
   include $(TOPDIR)/arch/tricore/src/common/ToolchainGnuc.defs
 endif
 
+# A RAM loader sends every PT_LOAD segment, so keep the ELF and program
+# headers out of them.
+
+ifeq ($(CONFIG_TRICORE_RAMLOAD),y)
+  LDFLAGS += -n
+endif
+
 # Shared AURIX peripheral headers (asclin, gpio, ...) live under
 # arch/tricore/src/aurix.  Expose them to board sources via ARCHINCLUDES
 # so that boards/Board.mk-driven compiles can find them.

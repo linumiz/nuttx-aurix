@@ -195,4 +195,27 @@ endif # BMP
 
 endif # SMP
 
+config TRICORE_RAMLOAD
+	bool "Link the image for a RAM loader"
+	default n
+	---help---
+		Link the image to run from RAM instead of program flash.  A
+		loader that stays in flash writes the loadable segments into
+		its load windows over the console UART and jumps to __start.
+		Only code, read-only data and the .data load image move, to
+		the loader's code window; data, bss, stacks, CSA, heap and DMA
+		buffers stay where the flash build puts them.
+
+if TRICORE_RAMLOAD
+
+config TRICORE_RAMLOAD_CODE_BASE
+	hex "Code window base address"
+	default 0x90400000
+
+config TRICORE_RAMLOAD_CODE_SIZE
+	hex "Code window size"
+	default 0x100000
+
+endif # TRICORE_RAMLOAD
+
 endif # ARCH_TRICORE
